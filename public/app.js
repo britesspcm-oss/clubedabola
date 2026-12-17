@@ -86,20 +86,29 @@ function postActions(p) {
   const my = mine(), c = p.react || {}, g = p.going || {};
   return `${p.ask ? `<div class="ask"><b>Seu aluno vai?</b><div class="pills">${pill(my.going[p.id] === 'yes', `data-rsvp="${p.id}|yes"`, '✅ Vai', g.yes)}${pill(my.going[p.id] === 'no', `data-rsvp="${p.id}|no"`, '❌ Não vai', g.no)}</div></div>` : ''}<div class="pills">${REACT.map(([k, e, l]) => pill(my.react[p.id] === k, `data-react="${p.id}|${k}" aria-label="${l}${c[k] ? ', ' + c[k] : ''}"`, e, c[k])).join('')}</div>`;
 }
+const openTalk = new Set(); // recados com a conversa inteira aberta
+function talk(p, admin) {
+  const L = (admin ? (ADM.replies || {})[p.id] : ME ? (mine().replies || {})[p.id] : p.replies) || [];
+  const canSay = admin || ME;
+  if (!L.length && !canSay) return '';
+  const show = openTalk.has(p.id) ? L : L.slice(-3);
+  return `<div class="ask"><b>💬 Respostas${L.length ? ` (${L.length})` : ''}</b>${show.length < L.length ? `<div><button class="link" data-talk="${p.id}">Ver todas as ${L.length}</button></div>` : ''}${show.map((x) => `<div class="reply ${x.club ? 'club' : ''}"><div class="mu"><b>${esc(x.who)}</b> · ${new Date(x.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${admin || x.own ? ` · <button class="link del" data-delrep="${x.id}" data-adm="${admin ? 1 : ''}">${arm === 'rep' + x.id ? 'Confirmar?' : 'Apagar'}</button>` : ''}</div><div class="txt">${esc(x.text)}</div></div>`).join('')}
+${!canSay ? '' : `<div class="say"><input id="rp${p.id}" maxlength="500" autocomplete="off" aria-label="Responder ao recado" placeholder="${admin ? 'Responder como Clube da Bola' : 'Escreva uma resposta'}"><button class="btn" data-say="${p.id}" data-adm="${admin ? 1 : ''}">Enviar</button></div>${admin ? '' : '<div class="mu" style="margin-top:4px">Sua resposta fica visível para qualquer visitante do site.</div>'}`}</div>`;
+}
 const joinHint = () => (ME ? '' : '<div class="mu" style="margin:0 0 10px">Para participar, entre na <button class="link" data-t="pais">Área dos pais</button>.</div>');
 let acting = false;
 async function interact(action, data) {
   if (!ptok || !ME) return toast('Entre na Área dos pais para participar.');
   if (acting) return;
   acting = true;
-  try { await run(api(action, data, ptok)); await Promise.all([loadMe(), loadPublic()]); } finally { acting = false; }
+  try { const r = await run(api(action, data, ptok)); await Promise.all([loadMe(), loadPublic()]); return r; } finally { acting = false; }
 }
 
 function vHome() {
   const bd = PUB.students.filter((s) => s.birth && +s.birth.slice(5, 7) === now.getMonth() + 1).sort((a, b) => a.birth.slice(8) - b.birth.slice(8));
   const posts = PUB.posts;
   return `<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span class="acts">${s.birth.slice(8)}/${s.birth.slice(5, 7)} ${pill(mine().cheers.includes(s.id), `data-cheer="${s.id}" aria-label="Dar parabéns para ${esc(s.name)}"`, '🎉 Parabéns', (PUB.cheers || {})[s.id])}</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
-${bd.length || posts.length ? joinHint() : ''}<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div>${postActions(p)}</div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
+${bd.length || posts.length ? joinHint() : ''}<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div>${postActions(p)}${talk(p, false)}</div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
 }
 
 const avatar = (s) => (s.photo ? `<img class="av big" src="/api/photo?id=${esc(s.id)}&v=${+s.photo}" alt="Foto de ${esc(s.name)}" width="96" height="96" loading="lazy">` : `<div class="av big">${esc((s.name || '?')[0].toUpperCase())}</div>`);
@@ -236,7 +245,7 @@ function goingList(p) {
 
 function admPosts() {
   return `<div class="card"><h2>Novo recado</h2><input id="pt" maxlength="120" placeholder="Título"><textarea id="px" rows="4" placeholder="Mensagem para os pais"></textarea>${fld('Pedir confirmação de presença?', '<select id="pq"><option value="">Não</option><option value="1">Sim, perguntar "Seu aluno vai?"</option></select>')}<button class="btn" data-act="post">Publicar recado</button></div>
-<h2>Recados publicados</h2>${PUB.posts.map((p) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(p.title)}</h3><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu">${new Date(p.ts).toLocaleDateString('pt-BR')}${REACT.map(([k, e]) => ((p.react || {})[k] ? ` · ${e} ${p.react[k]}` : '')).join('')}</div>${p.ask ? goingList(p) : ''}</div>`).join('') || '<div class="empty">Nenhum recado publicado.</div>'}`;
+<h2>Recados publicados</h2>${PUB.posts.map((p) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(p.title)}</h3><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu">${new Date(p.ts).toLocaleDateString('pt-BR')}${REACT.map(([k, e]) => ((p.react || {})[k] ? ` · ${e} ${p.react[k]}` : '')).join('')}</div>${p.ask ? goingList(p) : ''}${talk(p, true)}</div>`).join('') || '<div class="empty">Nenhum recado publicado.</div>'}`;
 }
 
 function admCamps() {
@@ -335,6 +344,22 @@ document.addEventListener('click', (e) => {
     afterAdmin(api(act, { id }, atok), 'Removido!').then((r) => { if (r && ED === id) { ED = ''; render(); } });
     return;
   }
+  if (d.talk) { openTalk.add(d.talk); render(); return; }
+  if (d.say) {
+    const data = { post: d.say, text: val('rp' + d.say) }, box = 'rp' + d.say;
+    if (!data.text) return toast('Escreva a resposta.');
+    if (!d.adm) { interact('reply', data).then((r) => { if (r) clear(box); }); return; }
+    if (busy) return;
+    busy = true;
+    afterAdmin(api('admin_reply', data, atok)).then((r) => { if (r) clear(box); }).finally(() => { busy = false; });
+    return;
+  }
+  if (d.delrep) {
+    if (arm !== 'rep' + d.delrep) { arm = 'rep' + d.delrep; render(); return; }
+    arm = '';
+    if (d.adm) afterAdmin(api('admin_del_reply', { id: d.delrep }, atok), 'Resposta apagada!'); else interact('del_reply', { id: d.delrep });
+    return;
+  }
   if (d.react) { const [post, v] = d.react.split('|'); interact('react', { post, v: mine().react[post] === v ? '' : v }); return; }
   if (d.rsvp) { const [post, v] = d.rsvp.split('|'); interact('rsvp', { post, v: mine().going[post] === v ? '' : v }); return; }
   if (d.cheer) { interact('cheer', { id: d.cheer, v: mine().cheers.includes(d.cheer) ? 0 : 1 }); return; }
@@ -373,6 +398,10 @@ document.addEventListener('click', (e) => {
   if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) clear('cn', 'cd', 'cg', 'cp'); });
 });
 
+document.addEventListener('keydown', (e) => { // Enter envia a resposta
+  if (e.key !== 'Enter' || e.isComposing || !/^rp/.test(e.target.id || '')) return;
+  e.preventDefault(); e.target.blur(); e.target.parentElement.querySelector('[data-say]').click();
+});
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { QS = e.target.value; filterStudents(); } });
 document.addEventListener('change', (e) => {
   if (e.target.dataset.file) {
@@ -396,5 +425,5 @@ document.addEventListener('keydown', (e) => {
 render();
 (async () => {
   await Promise.all([loadPublic(), loadMe(), loadAdmin()]);
-  setInterval(() => { if (tab === 'pais' && ptok) loadMe(); }, 30000);
+  setInterval(() => { if (document.hidden) return; if (tab === 'pais' && ptok) loadMe(); if (tab === 'home' && ptok) { loadMe(); loadPublic(); } }, 30000);
 })();

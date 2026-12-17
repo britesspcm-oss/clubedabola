@@ -159,7 +159,31 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('update_student', { ...ed, birth: `2015-${mm === '01' ? '02' : '01'}-04` }, A);
   await bad(400, 'cheer', { id: a.id, v: 1 }, j.token);
   await ok('update_student', ed, A);
+  // respostas
+  for (const x of ['reply', 'del_reply', 'admin_reply', 'admin_del_reply']) await bad(401, x, { post: r1.id, text: 'oi' });
+  await bad(401, 'admin_reply', { post: r1.id, text: 'oi' }, m.token);
+  await bad(401, 'reply', { post: r1.id, text: 'oi' }, A);
+  await bad(400, 'reply', { post: r1.id, text: '  ' }, m.token);
+  await bad(404, 'reply', { post: 'nada', text: 'oi' }, m.token);
+  const q1 = await ok('reply', { post: r1.id, text: 'Segredo da Maria' }, m.token);
+  await ok('reply', { post: r1.id, text: 'Estaremos lá' }, j.token);
+  await ok('admin_reply', { post: r1.id, text: 'Combinado!' }, A);
+  const seen = (await ok('me', {}, j.token)).mine.replies[r1.id];
+  assert.deepStrictEqual(seen.map((x) => [x.who, x.own, x.club]), [['Responsável de Ana Souza', false, false], ['Responsável de Bruno', true, false], ['Clube da Bola', false, true]]);
+  assert.ok(!JSON.stringify(seen).includes(a.id));
+  const pv = await ok('public');
+  const pr = pv.posts.find((x) => x.id === r1.id).replies;
+  assert.deepStrictEqual(pr.map((x) => x.text), ['Segredo da Maria', 'Estaremos lá', 'Combinado!']);
+  assert.ok(pr.every((x) => !x.own && !('sid' in x)), 'visitante lê, mas não recebe dados internos');
+  await bad(403, 'del_reply', { id: q1.id }, j.token);
+  await bad(403, 'del_reply', { id: seen[2].id }, j.token);
+  await ok('del_reply', { id: q1.id }, m.token);
+  await ok('admin_del_reply', { id: seen[2].id }, A);
+  assert.strictEqual((await ok('admin_data', {}, A)).replies[r1.id].length, 1);
+  await ok('reply', { post: r2.id, text: 'Some com o aluno' }, j.token);
+
   await ok('del_post', { id: r1.id }, A);
+  assert.ok(!(await ok('admin_data', {}, A)).replies[r1.id], 'apagar recado apaga as respostas');
   assert.deepStrictEqual((await ok('me', {}, m.token)).mine.react, {}, 'apagar recado apaga as interações');
   await ok('react', { post: r2.id, v: 'ball' }, j.token);
 
@@ -192,6 +216,7 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.strictEqual((await getPhoto(b.id)).status, 404, 'remover aluno apaga a foto');
   assert.ok(!(await ok('snack_data', {}, A)).open.some((x) => x.sid === b.id), 'remover aluno apaga a conta');
   assert.ok((await ok('public')).posts.every((x) => !Object.keys(x.react).length), 'remover aluno apaga as reações');
+  assert.deepStrictEqual((await ok('admin_data', {}, A)).replies, {}, 'remover aluno apaga as respostas');
   await bad(401, 'react', { post: r2.id, v: 'like' }, j.token);
   await bad(401, 'login', { user: 'joao', pass: 'senha456' });
   assert.strictEqual((await ok('public')).counts[sor.id], 1);

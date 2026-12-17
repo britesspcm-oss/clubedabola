@@ -76,6 +76,30 @@ async function dropInter(redis, test) {
   if (ks.length) await redis.hdel('inter', ...ks);
 }
 
+// Respostas aos recados: qualquer visitante lê; só pais com login e a administração escrevem
+async function repliesFor(redis, names, sid) {
+  const out = {};
+  for (const x of list(await redis.hgetall('replies')).sort((a, b) => a.ts - b.ts)) {
+    if (!x.club && !names[x.sid]) continue;
+    (out[x.post] = out[x.post] || []).push({ id: x.id, text: x.text, ts: x.ts, club: !!x.club, who: x.club ? 'Clube da Bola' : 'Responsável de ' + names[x.sid], own: !x.club && x.sid === sid });
+  }
+  return out;
+}
+async function saveReply(redis, b, who) {
+  const text = str(b.text, 500);
+  if (!text) throw fail(400, 'Escreva a resposta.');
+  const p = await redis.hget('posts', str(b.post, 40));
+  if (!p) throw fail(404, 'Este recado foi apagado.');
+  if (who.sid && list(await redis.hgetall('replies')).filter((x) => x.post === p.id && x.sid === who.sid).length >= 30) throw fail(429, 'Limite de respostas neste recado atingido.');
+  const x = { id: id(), post: p.id, text, ts: Date.now(), ...who };
+  await redis.hset('replies', { [x.id]: x });
+  return { id: x.id };
+}
+async function dropReplies(redis, test) {
+  const ks = list(await redis.hgetall('replies')).filter(test).map((x) => x.id);
+  if (ks.length) await redis.hdel('replies', ...ks);
+}
+
 async function publicData(redis) {
   const [students, posts, camps, entries, inter] = await Promise.all([
     allStudents(redis),
@@ -93,10 +117,11 @@ async function publicData(redis) {
     if (p[0] === 'v') { const o = (going[p[1]] = going[p[1]] || { yes: 0, no: 0 }); o[v]++; }
     if (p[0] === 'b' && p[1] === month) cheers[p[2]] = (cheers[p[2]] || 0) + 1;
   }
+  const replies = await repliesFor(redis, Object.fromEntries(students.map((s) => [s.id, s.name])));
   return {
     students: students.map(pub),
     cheers,
-    posts: list(posts).map((x) => ({ ...x, react: react[x.id] || {}, going: going[x.id] || { yes: 0, no: 0 } })).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
+    posts: list(posts).map((x) => ({ ...x, react: react[x.id] || {}, going: going[x.id] || { yes: 0, no: 0 }, replies: replies[x.id] || [] })).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
     campaigns: list(camps).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
     counts,
   };
@@ -114,6 +139,8 @@ async function parentData(redis, sid) {
     if (p[0] === 'v') mine.going[p[1]] = v;
     if (p[0] === 'b' && p[1] === month) mine.cheers.push(p[2]);
   }
+  const names = Object.fromEntries((await allStudents(redis)).map((x) => [x.id, x.name]));
+  mine.replies = await repliesFor(redis, names, sid);
   return { student: priv(s), pix, joined: entries, snack: await snackAccount(redis, sid), mine };
 }
 
@@ -126,7 +153,7 @@ async function adminData(redis) {
     (going[p[1]] = going[p[1]] || { yes: [], no: [] })[v].push(names[p[2]]);
   }
   for (const g of Object.values(going)) { g.yes.sort((a, b) => a.localeCompare(b, 'pt-BR')); g.no.sort((a, b) => a.localeCompare(b, 'pt-BR')); }
-  return { students: students.map(priv), pix: pix || {}, going };
+  return { students: students.map(priv), pix: pix || {}, going, replies: await repliesFor(redis, names) };
 }
 
 async function usernameTaken(redis, user, exceptSid) {
@@ -226,6 +253,31 @@ const actions = {
       await dropInter(redis, (q) => q[0] === 'b' && q[1] !== month); // limpa os meses anteriores
       await redis.hset('inter', { [k]: 1 });
     } else await redis.hdel('inter', k);
+    return { ok: true };
+  },
+
+  async reply(redis, b, req) {
+    const p = session(req, 'parent');
+    if (!(await redis.hget('students', p.sid))) throw fail(401, 'Aluno não encontrado.');
+    return saveReply(redis, b, { sid: p.sid });
+  },
+
+  async del_reply(redis, b, req) {
+    const p = session(req, 'parent');
+    const x = await redis.hget('replies', str(b.id, 40));
+    if (x && x.sid !== p.sid) throw fail(403, 'Você só pode apagar as suas respostas.');
+    if (x) await redis.hdel('replies', x.id);
+    return { ok: true };
+  },
+
+  async admin_reply(redis, b, req) {
+    session(req, 'admin');
+    return saveReply(redis, b, { club: 1 });
+  },
+
+  async admin_del_reply(redis, b, req) {
+    session(req, 'admin');
+    await redis.hdel('replies', str(b.id, 40));
     return { ok: true };
   },
 
@@ -408,6 +460,7 @@ const actions = {
     const mine = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => `${e.camp}_${e.kid}`);
     if (mine.length) await redis.hdel('entries', ...mine);
     await dropInter(redis, (q) => q[q.length - 1] === sid || (q[0] === 'b' && q[2] === sid));
+    await dropReplies(redis, (x) => x.sid === sid);
     return { ok: true };
   },
 
@@ -425,6 +478,7 @@ const actions = {
     const pid = str(b.id, 40);
     await redis.hdel('posts', pid);
     await dropInter(redis, (q) => q[0] !== 'b' && q[1] === pid);
+    await dropReplies(redis, (x) => x.post === pid);
     return { ok: true };
   },
 
