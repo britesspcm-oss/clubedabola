@@ -45,3 +45,5 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-
 .find{display:flex;align-items:center;gap:12px;margin-bottom:12px}.find input{flex:1;min-width:0;margin:0}
 .total{flex:none;color:var(--mu);font-size:.85rem;text-align:right}.total b{color:var(--pr);font-size:1.1rem}
 [hidden]{display:none!important}
+.acts{display:flex;flex:none;gap:6px;align-items:center}
+.btn.wa,.card a.btn.wa{background:#25d366;color:#06331a;text-decoration:none}
