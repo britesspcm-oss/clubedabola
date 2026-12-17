@@ -10,7 +10,7 @@
       ]
     },
     {
-      "source": "/api/(.*)",
+      "source": "/api/rpc",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     }
   ]

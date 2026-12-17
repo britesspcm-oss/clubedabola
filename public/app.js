@@ -85,9 +85,11 @@ function vHome() {
 <h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div></div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
 }
 
+const avatar = (s) => (s.photo ? `<img class="av big" src="/api/photo?id=${esc(s.id)}&v=${+s.photo}" alt="Foto de ${esc(s.name)}" width="96" height="96" loading="lazy">` : `<div class="av big">${esc((s.name || '?')[0].toUpperCase())}</div>`);
+
 function vAlunos() {
   const S = PUB.students;
-  return `<h2>⭐ Mural dos alunos</h2>${S.length ? `<div class="grid">${S.map((s) => `<div class="card kid"><div class="av">${esc((s.name || '?')[0].toUpperCase())}</div><b>${esc(s.name)}</b><div class="mu">${esc(s.category || '')}</div>${s.note ? `<div style="margin-top:6px;font-size:.85rem">🏅 ${esc(s.note)}</div>` : ''}</div>`).join('')}</div>` : '<div class="empty">Nenhum aluno cadastrado.</div>'}`;
+  return `<h2>⭐ Mural dos alunos</h2>${S.length ? `<div class="grid">${S.map((s) => `<div class="card kid">${avatar(s)}<b>${esc(s.name)}</b><div class="mu">${esc(s.category || '')}</div>${s.note ? `<div style="margin-top:6px;font-size:.85rem">🏅 ${esc(s.note)}</div>` : ''}</div>`).join('')}</div>` : '<div class="empty">Nenhum aluno cadastrado.</div>'}`;
 }
 
 function vCamp() { return '<h2>🎁 Campanhas e sorteios</h2>' + campList(false); }
@@ -179,7 +181,8 @@ ${fld('Nome do aluno', `<input id="sn" maxlength="80" value="${v(p.name)}">`)}
 <div class="row">${fld('Mensalidade (R$)', `<input id="sv" type="number" min="0" step="0.01" value="${v(p.value)}">`)}${fld('Dia de vencimento', `<input id="sd" type="number" min="1" max="28" value="${v(p.dueDay)}">`)}${fld('Cobrar a partir de', `<select id="sm">${MES.map((m, i) => `<option value="${i}" ${i === +p.start ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}</div>
 ${n ? `<div class="row">${fld('Usuário dos pais', '<input id="su" autocapitalize="none" autocomplete="off">')}${fld('Senha dos pais (mín. 6)', '<input id="sw" autocomplete="off">')}</div>` : ''}
 <button class="btn" data-act="student" style="margin-top:8px">${n ? 'Cadastrar aluno' : 'Salvar alterações'}</button></div>
-${n ? '' : `<div class="card"><h2>Acesso dos pais</h2><div class="mu">Para trocar o usuário ou a senha, preencha os dois campos.</div><div class="row">${fld('Usuário', `<input id="au${s.id}" value="${v(s.user)}" autocapitalize="none" autocomplete="off">`)}${fld('Nova senha (mín. 6)', `<input id="aw${s.id}" autocomplete="off">`)}</div><button class="btn g" data-acc="${s.id}">Salvar acesso</button></div>
+${n ? '<div class="mu" style="text-align:center">Depois de cadastrar, clique em Editar para colocar a foto.</div>' : `<div class="card" style="text-align:center"><h2>Foto do aluno</h2>${avatar(s)}<div class="mu" style="margin-bottom:8px">A foto aparece no mural de alunos, que é público. Use só com autorização do responsável.</div><input type="file" accept="image/*" data-file="${s.id}" hidden><button class="btn g" data-pick="1">${s.photo ? 'Trocar foto' : 'Escolher foto'}</button> ${s.photo ? `<button class="btn d" data-nophoto="${s.id}">${arm === 'photo' ? 'Confirmar?' : 'Remover foto'}</button>` : ''}</div>
+<div class="card"><h2>Acesso dos pais</h2><div class="mu">Para trocar o usuário ou a senha, preencha os dois campos.</div><div class="row">${fld('Usuário', `<input id="au${s.id}" value="${v(s.user)}" autocapitalize="none" autocomplete="off">`)}${fld('Nova senha (mín. 6)', `<input id="aw${s.id}" autocomplete="off">`)}</div><button class="btn g" data-acc="${s.id}">Salvar acesso</button></div>
 <div class="card"><h2>Destaque no mural</h2><input id="n${s.id}" maxlength="80" aria-label="Destaque" placeholder="Ex.: Craque do mês" value="${v(s.note)}"><button class="btn g" data-note="${s.id}">Salvar destaque</button></div>
 <div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
 }
@@ -256,6 +259,26 @@ let lastScr = '';
 const clear = (...ids) => ids.forEach((i) => { const el = document.getElementById(i); if (el) el.value = el.defaultValue; });
 document.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 50));
 
+/* ---------- foto ---------- */
+// Corta no centro, reduz e regrava em JPEG (isso também apaga a localização gravada pelo celular)
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+    c.width = c.height = 400;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, 400, 400);
+    x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 400, 400);
+    return c.toDataURL('image/jpeg', 0.82).split(',')[1];
+  } catch (e) {
+    throw new Error('Não foi possível abrir essa foto. Use um arquivo JPG ou PNG.');
+  } finally { URL.revokeObjectURL(url); }
+}
+
 /* ---------- ações ---------- */
 async function afterAdmin(p, ok) { const r = await run(p, ok); await Promise.all([loadAdmin(), loadPublic()]); return r; }
 
@@ -271,6 +294,13 @@ document.addEventListener('click', (e) => {
   if (d.copy) { copy(ME.pix.code); return; }
   if (d.csv) { csvDown(ADM.students); return; }
   if (d.fee) { const [id, i] = d.fee.split('|'); afterAdmin(api('toggle_fee', { id, key: key(+i) }, atok)); return; }
+  if (d.pick) { document.querySelector('[data-file]').click(); return; }
+  if (d.nophoto) {
+    if (arm !== 'photo') { arm = 'photo'; render(); return; }
+    arm = '';
+    afterAdmin(api('set_photo', { id: d.nophoto, photo: '' }, atok), 'Foto removida!');
+    return;
+  }
   if (d.note) { afterAdmin(api('set_note', { id: d.note, note: val('n' + d.note) }, atok), 'Salvo!'); return; }
   if (d.acc) { afterAdmin(api('set_access', { id: d.acc, user: val('au' + d.acc), pass: document.getElementById('aw' + d.acc).value }, atok), 'Acesso salvo!').then((r) => { if (r) clear('aw' + d.acc); }); return; }
   if (d.del) {
@@ -318,6 +348,12 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { QS = e.target.value; filterStudents(); } });
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.file) {
+    const id = e.target.dataset.file, file = e.target.files[0];
+    e.target.value = '';
+    if (file) { arm = ''; toast('Enviando foto…'); afterAdmin(shrinkPhoto(file).then((photo) => api('set_photo', { id, photo }, atok)), 'Foto salva!'); }
+    return;
+  }
   if (e.target.id === 'fm') { FM = +e.target.value; render(); }
   if (e.target.id === 'ff') { FF = e.target.value; render(); }
   if (e.target.id === 'ps') { PS = e.target.value; render(); }

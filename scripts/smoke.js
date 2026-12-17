@@ -6,6 +6,14 @@ process.env.SESSION_SECRET = 'segredo-de-teste-com-mais-de-16-caracteres';
 
 const assert = require('assert');
 const handler = require('../api/rpc');
+const photo = require('../api/photo');
+async function getPhoto(id) {
+  const h = {};
+  let body;
+  const res = { setHeader(k, v) { h[k] = v; }, end(b) { body = b; } };
+  await photo({ method: 'GET', url: '/api/photo?id=' + id }, res);
+  return { status: res.statusCode, h, body };
+}
 
 async function call(action, body = {}, token, ip = '1.1.1.1') {
   const req = { method: 'POST', body: { action, ...body }, headers: { 'x-forwarded-for': ip, ...(token ? { authorization: 'Bearer ' + token } : {}) } };
@@ -72,6 +80,28 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   const pubTxt = JSON.stringify(await ok('public'));
   for (const x of ['enrolled', 'phone', '11988887777', 'Maria Souza']) assert.ok(!pubTxt.includes(x), 'vazou: ' + x);
 
+  // foto
+  const jpg = '/9j/' + 'A'.repeat(400);
+  await bad(401, 'set_photo', { id: a.id, photo: jpg }, m.token);
+  await bad(400, 'set_photo', { id: a.id, photo: 'PHN2Zz48L3N2Zz4=' }, A);
+  await bad(400, 'set_photo', { id: a.id, photo: '/9j/' + 'A'.repeat(200001) }, A);
+  assert.strictEqual((await getPhoto(a.id)).status, 404);
+  await ok('set_photo', { id: a.id, photo: jpg }, A);
+  const ph = await getPhoto(a.id);
+  assert.deepStrictEqual([ph.status, ph.h['Content-Type'], ph.body.toString('base64')], [200, 'image/jpeg', jpg]);
+  assert.ok((await ok('public')).students.find((s) => s.id === a.id).photo);
+  await ok('update_student', ed, A);
+  assert.ok((await ok('public')).students.find((s) => s.id === a.id).photo, 'editar dados não pode perder a foto');
+  await ok('set_photo', { id: a.id, photo: '' }, A);
+  assert.strictEqual((await getPhoto(a.id)).status, 404);
+  assert.ok(!(await ok('public')).students.find((s) => s.id === a.id).photo);
+  await ok('set_photo', { id: b.id, photo: jpg }, A);
+
+  // nascimento: visitante recebe só dia e mês
+  const pb = await ok('public');
+  assert.strictEqual(pb.students.find((s) => s.id === a.id).birth, '0000-12-04');
+  assert.ok(!JSON.stringify(pb).includes('2015-12'));
+
   // troca de acesso
   await ok('set_access', { id: a.id, user: 'maria2', pass: 'novasenha' }, A);
   await bad(401, 'login', { user: 'maria', pass: 'senha123' });
@@ -98,6 +128,7 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
 
   // remoção
   await ok('del_student', { id: b.id }, A);
+  assert.strictEqual((await getPhoto(b.id)).status, 404, 'remover aluno apaga a foto');
   await bad(401, 'login', { user: 'joao', pass: 'senha456' });
   assert.strictEqual((await ok('public')).counts[sor.id], 1);
 

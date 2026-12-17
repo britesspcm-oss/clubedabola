@@ -28,6 +28,7 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .av{width:56px;height:56px;border-radius:50%;background:var(--pr2);color:var(--pr);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1.3rem;margin:0 auto 6px}
 .kid{text-align:center;margin:0}
+.av.big{width:96px;height:96px;font-size:2rem;object-fit:cover}
 .bar{height:10px;background:var(--bd);border-radius:99px;overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--pr)}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .chip{border:1px solid var(--bd);background:var(--bg);color:var(--mu);border-radius:8px;padding:4px 7px;font-size:.75rem;cursor:pointer}

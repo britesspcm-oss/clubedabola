@@ -42,9 +42,10 @@ function profile(b) {
 const list = (o) => Object.values(o || {});
 
 // Campos que qualquer visitante pode ver
-const pub = (s) => ({ id: s.id, name: s.name, birth: s.birth, category: s.category, note: s.note });
+// (do nascimento, só dia e mês: o ano vai como 0000)
+const pub = (s) => ({ id: s.id, name: s.name, birth: s.birth ? '0000' + s.birth.slice(4) : '', category: s.category, note: s.note, photo: s.photo || 0 });
 // Campos financeiros: só o responsável do aluno e o administrador
-const priv = (s) => ({ ...pub(s), enrolled: s.enrolled || '', parent: s.parent, phone: s.phone || '', value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
+const priv = (s) => ({ ...pub(s), birth: s.birth, enrolled: s.enrolled || '', parent: s.parent, phone: s.phone || '', value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
 
 async function limit(redis, req, bucket, max) {
   const ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0].trim();
@@ -200,6 +201,24 @@ const actions = {
     return { ok: true };
   },
 
+  // Foto já reduzida pelo navegador; fica separada do cadastro para não pesar nas listas. Vazio = remover
+  async set_photo(redis, b, req) {
+    session(req, 'admin');
+    const s = await redis.hget('students', str(b.id, 40));
+    if (!s) throw fail(404, 'Aluno não encontrado.');
+    if (!b.photo) {
+      await redis.hdel('photos', s.id);
+      await redis.hset('students', { [s.id]: { ...s, photo: 0 } });
+      return { ok: true };
+    }
+    const p = String(b.photo);
+    if (p.length > 200000) throw fail(400, 'Foto muito grande.');
+    if (!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(p)) throw fail(400, 'Formato de foto inválido.');
+    await redis.hset('photos', { [s.id]: p });
+    await redis.hset('students', { [s.id]: { ...s, photo: Date.now() } });
+    return { ok: true };
+  },
+
   async toggle_fee(redis, b, req) {
     session(req, 'admin');
     if (!/^\d{4}-\d{2}$/.test(b.key || '')) throw fail(400, 'Mês inválido.');
@@ -217,6 +236,7 @@ const actions = {
     const s = await redis.hget('students', sid);
     if (!s) return { ok: true };
     await redis.hdel('students', sid);
+    await redis.hdel('photos', sid);
     if (s.user) await redis.hdel('users', s.user.toLowerCase());
     const mine = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => `${e.camp}_${e.kid}`);
     if (mine.length) await redis.hdel('entries', ...mine);
