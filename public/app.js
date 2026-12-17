@@ -10,6 +10,7 @@ const TODAY = Y + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
 const key = (m) => Y + '-' + pad(m + 1);
 const due = (p, m) => Y + '-' + pad(m + 1) + '-' + pad(Math.min(28, +p.dueDay || 10));
 const fmtD = (d) => d.split('-').reverse().join('/');
+const fmtTel = (d) => (d ? '(' + d.slice(0, 2) + ') ' + d.slice(2, -4) + '-' + d.slice(-4) : '');
 const val = (id) => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
 
 function status(p, m) {
@@ -22,7 +23,7 @@ const TAG = { ok: ['Paga', 't-ok'], er: ['Em atraso', 't-er'], wa: ['A vencer', 
 const SL = { ok: 'Pago', er: 'Não pago (vencido)', wa: 'Não pago (a vencer)' };
 
 /* ---------- estado ---------- */
-let tab = 'home', AT = 'painel', FM = now.getMonth(), FF = 'er', PS = 'all';
+let tab = 'home', AT = 'alunos', ED = '', busy = false, FM = now.getMonth(), FF = 'er', PS = 'all';
 let PUB = { students: [], posts: [], campaigns: [], counts: {} };
 let ME = null, ADM = null, loaded = false;
 let msg = '', arm = '', pending = false;
@@ -89,16 +90,18 @@ function vAlunos() {
   return `<h2>⭐ Mural dos alunos</h2>${S.length ? `<div class="grid">${S.map((s) => `<div class="card kid"><div class="av">${esc((s.name || '?')[0].toUpperCase())}</div><b>${esc(s.name)}</b><div class="mu">${esc(s.category || '')}</div>${s.note ? `<div style="margin-top:6px;font-size:.85rem">🏅 ${esc(s.note)}</div>` : ''}</div>`).join('')}</div>` : '<div class="empty">Nenhum aluno cadastrado.</div>'}`;
 }
 
-function vCamp() {
+function vCamp() { return '<h2>🎁 Campanhas e sorteios</h2>' + campList(false); }
+
+function campList(admin) {
   const C = PUB.campaigns;
-  return `<h2>🎁 Campanhas e sorteios</h2>${C.length ? C.map((c) => {
+  return `${C.length ? C.map((c) => {
     const n = PUB.counts[c.id] || 0;
     const mine = ME && ME.joined.includes(c.id);
     const pc = c.goal ? Math.min(100, Math.round((+c.raised || 0) / c.goal * 100)) : 0;
     const sorteio = c.type === 'sorteio';
     return `<div class="card"><span class="tag t-mu">${sorteio ? 'Sorteio' : 'Campanha'}</span><h3 style="margin-top:6px">${esc(c.title)}</h3><div style="white-space:pre-wrap">${esc(c.desc)}</div>
-${sorteio ? `<div class="mu" style="margin:6px 0">Prêmio: ${esc(c.prize || '—')} · ${n} participante(s)</div>${c.winner ? `<div class="tag t-ok">🏆 Ganhador: ${esc(c.winner)}</div>` : (ME ? (mine ? '<div class="tag t-ok">Seu aluno já está participando ✔</div>' : `<button class="btn s" data-join="${c.id}">Participar com meu aluno</button>`) : '<div class="mu">Entre na Área dos pais para participar.</div>')}` : `<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${brl(c.raised)} de ${brl(c.goal)} (${pc}%)</div>`}
-${ADM ? `<div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">Sortear agora</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
+${sorteio ? `<div class="mu" style="margin:6px 0">Prêmio: ${esc(c.prize || '—')} · ${n} participante(s)</div>${c.winner ? `<div class="tag t-ok">🏆 Ganhador: ${esc(c.winner)}</div>` : admin ? '' : (ME ? (mine ? '<div class="tag t-ok">Seu aluno já está participando ✔</div>' : `<button class="btn s" data-join="${c.id}">Participar com meu aluno</button>`) : '<div class="mu">Entre na Área dos pais para participar.</div>')}` : `<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${brl(c.raised)} de ${brl(c.goal)} (${pc}%)</div>`}
+${admin ? `<div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">Sortear agora</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
   }).join('') : '<div class="empty">Nenhuma campanha ativa.</div>'}`;
 }
 
@@ -162,24 +165,55 @@ function csvDown(R) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+const fld = (label, input) => `<label class="fld"><span>${label}</span>${input}</label>`;
+
+// Formulário único de aluno: s vazio = cadastro novo
+function studentForm(s) {
+  const n = !s;
+  const p = s || { enrolled: TODAY, dueDay: 10, start: now.getMonth() };
+  const v = (x) => esc(x == null ? '' : x);
+  return `<div class="card"><div class="head"><h2>${n ? 'Novo aluno' : 'Editar aluno'}</h2><button class="btn s g" data-ed="">Voltar</button></div>
+${fld('Nome do aluno', `<input id="sn" maxlength="80" value="${v(p.name)}">`)}
+<div class="row">${fld('Nascimento', `<input id="sb" type="date" value="${v(p.birth)}">`)}${fld('Data de matrícula', `<input id="se" type="date" value="${v(p.enrolled)}">`)}${fld('Categoria', `<input id="sc" maxlength="40" placeholder="Ex.: Sub-9" value="${v(p.category)}">`)}</div>
+<div class="row">${fld('Responsável', `<input id="sp" maxlength="80" value="${v(p.parent)}">`)}${fld('Telefone de contato', `<input id="st" type="tel" inputmode="tel" maxlength="20" placeholder="(11) 98888-7777" value="${v(fmtTel(p.phone))}">`)}</div>
+<div class="row">${fld('Mensalidade (R$)', `<input id="sv" type="number" min="0" step="0.01" value="${v(p.value)}">`)}${fld('Dia de vencimento', `<input id="sd" type="number" min="1" max="28" value="${v(p.dueDay)}">`)}${fld('Cobrar a partir de', `<select id="sm">${MES.map((m, i) => `<option value="${i}" ${i === +p.start ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}</div>
+${n ? `<div class="row">${fld('Usuário dos pais', '<input id="su" autocapitalize="none" autocomplete="off">')}${fld('Senha dos pais (mín. 6)', '<input id="sw" autocomplete="off">')}</div>` : ''}
+<button class="btn" data-act="student" style="margin-top:8px">${n ? 'Cadastrar aluno' : 'Salvar alterações'}</button></div>
+${n ? '' : `<div class="card"><h2>Acesso dos pais</h2><div class="mu">Para trocar o usuário ou a senha, preencha os dois campos.</div><div class="row">${fld('Usuário', `<input id="au${s.id}" value="${v(s.user)}" autocapitalize="none" autocomplete="off">`)}${fld('Nova senha (mín. 6)', `<input id="aw${s.id}" autocomplete="off">`)}</div><button class="btn g" data-acc="${s.id}">Salvar acesso</button></div>
+<div class="card"><h2>Destaque no mural</h2><input id="n${s.id}" maxlength="80" aria-label="Destaque" placeholder="Ex.: Craque do mês" value="${v(s.note)}"><button class="btn g" data-note="${s.id}">Salvar destaque</button></div>
+<div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
+}
+
+function admStudents(R) {
+  if (ED === 'new') return studentForm(null);
+  const cur = R.find((s) => s.id === ED);
+  if (cur) return studentForm(cur);
+  return `<div class="head"><h2>Alunos (${R.length})</h2><button class="btn" data-ed="new">+ Novo aluno</button></div>${R.map((s) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(s.name)} <span class="mu">${esc(s.category || '')}</span></h3><button class="btn s g" data-ed="${s.id}">Editar</button></div>
+<div class="mu">Responsável: ${esc(s.parent || 'não informado')} · Telefone: ${s.phone ? `<a href="tel:+55${esc(s.phone)}">${esc(fmtTel(s.phone))}</a>` : 'não informado'}</div>
+<div class="mu">Matrícula: ${s.enrolled ? fmtD(s.enrolled) : 'não informada'} · ${brl(s.value)}, dia ${+s.dueDay || 10} · Usuário dos pais: ${esc(s.user || 'sem acesso')}</div>
+<div class="mu" style="margin-top:6px">Toque no mês para marcar como pago:</div><div class="chips">${MES.map((m, i) => { const x = status(s, i); return `<button class="chip ${x === 'ok' ? 'p' : ''}" data-fee="${s.id}|${i}" ${x === 'na' ? 'style="opacity:.45"' : ''}>${m.slice(0, 3)}</button>`; }).join('')}</div></div>`).join('') || '<div class="empty">Nenhum aluno ainda. Clique em "+ Novo aluno".</div>'}`;
+}
+
+function admPosts() {
+  return `<div class="card"><h2>Novo recado</h2><input id="pt" maxlength="120" placeholder="Título"><textarea id="px" rows="4" placeholder="Mensagem para os pais"></textarea><button class="btn" data-act="post">Publicar recado</button></div>
+<h2>Recados publicados</h2>${PUB.posts.map((p) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(p.title)}</h3><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu">${new Date(p.ts).toLocaleDateString('pt-BR')}</div></div>`).join('') || '<div class="empty">Nenhum recado publicado.</div>'}`;
+}
+
+function admCamps() {
+  return `<div class="card"><h2>Nova campanha ou sorteio</h2><select id="ct" aria-label="Tipo"><option value="campanha">Campanha (meta em R$)</option><option value="sorteio">Sorteio</option></select><input id="cn" maxlength="120" placeholder="Título"><textarea id="cd" rows="2" placeholder="Descrição"></textarea><div class="row"><input id="cg" type="number" placeholder="Meta em R$ (campanha)"><input id="cp" placeholder="Prêmio (sorteio)"></div><button class="btn" data-act="camp">Criar</button></div>
+<h2>Campanhas e sorteios criados</h2>${campList(true)}`;
+}
+
+function admPix(pix) {
+  return `<div class="card"><h2>PIX da escolinha</h2>${fld('Nome do recebedor', `<input id="pn" value="${esc(pix.name || '')}">`)}${fld('Código PIX copia e cola (ou a chave)', `<textarea id="pc" rows="4">${esc(pix.code || '')}</textarea>`)}<button class="btn" data-act="pix">Salvar PIX</button></div>`;
+}
+
 function vAdmin() {
   if (!atok || !ADM) return gate();
-  const R = ADM.students, pix = ADM.pix || {};
-  const sn = `<div class="row" style="margin-bottom:10px"><button class="btn s ${AT === 'painel' ? '' : 'g'}" data-at="painel">Painel e alunos</button><button class="btn s ${AT === 'plan' ? '' : 'g'}" data-at="plan">Planilha</button><button class="btn s g" data-act="alogout">Sair</button></div>`;
-  if (AT === 'plan') return sn + plan(R);
-  const st = R.map((s) => `<div class="card"><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')} · resp.: ${esc(s.parent || '—')} · ${brl(s.value)} · matrícula: ${s.enrolled ? fmtD(s.enrolled) : 'não informada'}</span>
-<div style="margin:6px 0">${s.user ? `Usuário dos pais: <b>${esc(s.user)}</b>` : '<span class="mu">Sem acesso cadastrado.</span>'}</div>
-<div class="row"><input id="au${s.id}" placeholder="Usuário dos pais" value="${esc(s.user || '')}" autocapitalize="none"><input id="aw${s.id}" type="text" placeholder="Nova senha (mín. 6)" autocomplete="off"><button class="btn s g" data-acc="${s.id}">Salvar acesso</button></div>
-<span class="mu">Data de matrícula</span><div class="row"><input id="en${s.id}" type="date" aria-label="Data de matrícula" value="${esc(s.enrolled || '')}"><button class="btn s g" data-enr="${s.id}">Salvar matrícula</button></div>
-<div class="mu" style="margin-top:6px">Toque no mês para marcar como pago:</div><div class="chips">${MES.map((m, i) => { const x = status(s, i); return `<button class="chip ${x === 'ok' ? 'p' : ''}" data-fee="${s.id}|${i}" ${x === 'na' ? 'style="opacity:.45"' : ''}>${m.slice(0, 3)}</button>`; }).join('')}</div>
-<div class="row" style="margin-top:8px"><input id="n${s.id}" placeholder="Destaque (ex.: Craque do mês)" value="${esc(s.note || '')}"><button class="btn s g" data-note="${s.id}">Salvar destaque</button><button class="btn s d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar?' : 'Remover'}</button></div></div>`).join('');
-  return sn + `${fin(R)}<div class="card"><h2>PIX da escolinha</h2><input id="pn" placeholder="Nome do recebedor" value="${esc(pix.name || '')}"><textarea id="pc" rows="3" placeholder="Cole aqui o código PIX copia e cola (ou a chave)">${esc(pix.code || '')}</textarea><button class="btn" data-act="pix">Salvar PIX</button></div>
-<div class="card"><h2>Novo aluno</h2><input id="sn" placeholder="Nome do aluno"><div class="row"><div><span class="mu">Nascimento</span><input id="sb" type="date"></div><div><span class="mu">Data de matrícula</span><input id="se" type="date" value="${TODAY}"></div><input id="sc" placeholder="Categoria (ex.: Sub-9)"></div><input id="sp" placeholder="Nome do responsável"><div class="row"><input id="sv" type="number" placeholder="Mensalidade (R$)"><input id="sd" type="number" min="1" max="28" placeholder="Dia de vencimento"></div>
-<span class="mu">Cobrar mensalidades a partir de</span><select id="sm">${MES.map((m, i) => `<option value="${i}" ${i === now.getMonth() ? 'selected' : ''}>${m}</option>`).join('')}</select>
-<div class="row"><input id="su" placeholder="Usuário dos pais" autocapitalize="none"><input id="sw" placeholder="Senha (mín. 6)" autocomplete="off"></div><button class="btn" data-act="student">Cadastrar aluno</button></div>
-<div class="card"><h2>Novo recado</h2><input id="pt" placeholder="Título"><textarea id="px" rows="3" placeholder="Mensagem para os pais"></textarea><button class="btn" data-act="post">Publicar recado</button>${PUB.posts.map((p) => `<div class="fee"><span>${esc(p.title)}</span><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div>`).join('')}</div>
-<div class="card"><h2>Nova campanha ou sorteio</h2><select id="ct"><option value="campanha">Campanha (meta em R$)</option><option value="sorteio">Sorteio</option></select><input id="cn" placeholder="Título"><textarea id="cd" rows="2" placeholder="Descrição"></textarea><div class="row"><input id="cg" type="number" placeholder="Meta em R$ (campanha)"><input id="cp" placeholder="Prêmio (sorteio)"></div><button class="btn" data-act="camp">Criar</button><div class="mu" style="margin-top:6px">Para sortear ou atualizar o valor arrecadado, use a aba Campanhas.</div></div>
-<h2>Alunos, acessos e mensalidades</h2>${st || '<div class="empty">Cadastre o primeiro aluno acima.</div>'}`;
+  const R = ADM.students;
+  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['camp', 'Campanhas'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
+  const body = { alunos: () => admStudents(R), recados: admPosts, camp: admCamps, fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
+  return `<div class="sub">${T.map(([k, l]) => `<button class="btn s ${AT === k ? '' : 'g'}" data-at="${k}">${l}</button>`).join('')}<button class="btn s d" data-act="alogout">Sair</button></div>${body}`;
 }
 
 /* ---------- desenho ---------- */
@@ -189,9 +223,22 @@ function render() {
   pending = false;
   tabs();
   if (!loaded) { $('#app').innerHTML = '<div class="empty">Carregando…</div>'; return; }
+  // Guarda o que foi digitado e ainda não foi salvo, para um aviso na tela não apagar o formulário
+  const scr = [tab, AT, ED, !!ME, !!ADM].join('|');
+  const keep = {};
+  if (scr === lastScr) {
+    document.querySelectorAll('#app input[id],#app textarea[id],#app select[id]').forEach((el) => {
+      const def = el.tagName === 'SELECT' ? [...el.options].findIndex((o) => o.defaultSelected) : el.defaultValue;
+      if (el.tagName === 'SELECT' ? el.selectedIndex !== Math.max(0, def) : el.value !== def) keep[el.id] = el.value;
+    });
+  }
+  lastScr = scr;
   const v = { home: vHome, pais: vPais, alunos: vAlunos, camp: vCamp, admin: vAdmin }[tab]();
   $('#app').innerHTML = v + (msg ? `<div class="card" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--pr);color:#fff;padding:10px 18px;border-radius:99px;z-index:9">${esc(msg)}</div>` : '');
+  for (const i of Object.keys(keep)) { const el = document.getElementById(i); if (el) el.value = keep[i]; }
 }
+let lastScr = '';
+const clear = (...ids) => ids.forEach((i) => { const el = document.getElementById(i); if (el) el.value = el.defaultValue; });
 document.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 50));
 
 /* ---------- ações ---------- */
@@ -203,25 +250,25 @@ document.addEventListener('click', (e) => {
   const d = b.dataset;
   const ae = document.activeElement;
   if (ae && ae !== document.body && ae !== b && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { pending = true; setTimeout(() => ae.blur(), 0); }
-  if (d.t) { tab = d.t; arm = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
-  if (d.at) { AT = d.at; render(); return; }
+  if (d.t) { tab = d.t; arm = ''; ED = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
+  if (d.at) { AT = d.at; ED = ''; arm = ''; render(); return; }
+  if (d.ed !== undefined) { ED = d.ed; arm = ''; render(); window.scrollTo(0, 0); return; }
   if (d.copy) { copy(ME.pix.code); return; }
   if (d.csv) { csvDown(ADM.students); return; }
   if (d.fee) { const [id, i] = d.fee.split('|'); afterAdmin(api('toggle_fee', { id, key: key(+i) }, atok)); return; }
   if (d.note) { afterAdmin(api('set_note', { id: d.note, note: val('n' + d.note) }, atok), 'Salvo!'); return; }
-  if (d.enr) { afterAdmin(api('set_enrolled', { id: d.enr, enrolled: val('en' + d.enr) }, atok), 'Matrícula salva!'); return; }
-  if (d.acc) { afterAdmin(api('set_access', { id: d.acc, user: val('au' + d.acc), pass: document.getElementById('aw' + d.acc).value }, atok), 'Acesso salvo!'); return; }
+  if (d.acc) { afterAdmin(api('set_access', { id: d.acc, user: val('au' + d.acc), pass: document.getElementById('aw' + d.acc).value }, atok), 'Acesso salvo!').then((r) => { if (r) clear('aw' + d.acc); }); return; }
   if (d.del) {
     if (arm !== d.del) { arm = d.del; render(); return; }
     arm = '';
     const [kind, id] = d.del.split('|');
     const act = { student: 'del_student', post: 'del_post', camp: 'del_camp' }[kind];
-    afterAdmin(api(act, { id }, atok));
+    afterAdmin(api(act, { id }, atok), 'Removido!').then((r) => { if (r && ED === id) { ED = ''; render(); } });
     return;
   }
   if (d.join) { run(api('join', { camp: d.join }, ptok), 'Inscrição feita!').then(() => Promise.all([loadMe(), loadPublic()])); return; }
   if (d.draw) { afterAdmin(api('draw', { id: d.draw }, atok), 'Sorteio realizado!'); return; }
-  if (d.raise) { afterAdmin(api('raise', { id: d.raise, raised: val('r' + d.raise) }, atok), 'Atualizado!'); return; }
+  if (d.raise) { afterAdmin(api('raise', { id: d.raise, raised: val('r' + d.raise) }, atok), 'Atualizado!').then((r) => { if (r) clear('r' + d.raise); }); return; }
   const act = d.act;
   if (!act) return;
   if (act === 'login') {
@@ -243,11 +290,15 @@ document.addEventListener('click', (e) => {
   if (act === 'alogout') { logoutAdmin(); render(); }
   if (act === 'pix') afterAdmin(api('save_pix', { name: val('pn'), code: val('pc') }, atok), 'PIX salvo!');
   if (act === 'student') {
-    afterAdmin(api('add_student', { name: val('sn'), birth: val('sb'), enrolled: val('se'), category: val('sc'), parent: val('sp'), value: val('sv'), dueDay: val('sd'), start: val('sm'), user: val('su'), pass: document.getElementById('sw').value }, atok), 'Aluno cadastrado!')
-      .then((r) => { if (r) ['sn', 'sb', 'sc', 'sp', 'sv', 'sd', 'su', 'sw'].forEach((i) => { const el = document.getElementById(i); if (el) el.value = ''; }); });
+    if (busy) return;
+    busy = true; // evita cadastrar duas vezes com clique duplo
+    const data = { name: val('sn'), birth: val('sb'), enrolled: val('se'), category: val('sc'), parent: val('sp'), phone: val('st'), value: val('sv'), dueDay: val('sd'), start: val('sm') };
+    const at = ED, novo = ED === 'new';
+    const p = novo ? api('add_student', { ...data, user: val('su'), pass: document.getElementById('sw').value }, atok) : api('update_student', { ...data, id: ED }, atok);
+    afterAdmin(p, novo ? 'Aluno cadastrado!' : 'Dados salvos!').then((r) => { if (r && ED === at) { ED = ''; render(); window.scrollTo(0, 0); } }).finally(() => { busy = false; });
   }
-  if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px') }, atok), 'Recado publicado!').then((r) => { if (r) { $('#pt').value = ''; $('#px').value = ''; } });
-  if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) ['cn', 'cd', 'cg', 'cp'].forEach((i) => { const el = document.getElementById(i); if (el) el.value = ''; }); });
+  if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px') }, atok), 'Recado publicado!').then((r) => { if (r) clear('pt', 'px'); });
+  if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) clear('cn', 'cd', 'cg', 'cp'); });
 });
 
 document.addEventListener('change', (e) => {

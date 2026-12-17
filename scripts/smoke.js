@@ -55,6 +55,23 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('toggle_fee', { id: a.id, key: '2026-01' }, A);
   assert.ok(!(await ok('me', {}, m.token)).student.fees['2026-01'].paid);
 
+  // dados cadastrais: edição não mexe em mensalidades nem no acesso
+  await ok('toggle_fee', { id: a.id, key: '2026-02' }, A);
+  const ed = { id: a.id, name: 'Ana Souza', birth: '2015-12-04', enrolled: '2026-02-03', category: 'Sub-11', parent: 'Maria Souza', phone: '+55 (11) 98888-7777', value: 150, dueDay: 12, start: 1 };
+  await ok('update_student', ed, A);
+  const e1 = (await ok('admin_data', {}, A)).students.find((s) => s.id === a.id);
+  assert.strictEqual(e1.phone, '11988887777');
+  assert.deepStrictEqual([e1.name, e1.birth, e1.enrolled, e1.category, e1.parent, e1.value, e1.dueDay, e1.start, e1.user], ['Ana Souza', '2015-12-04', '2026-02-03', 'Sub-11', 'Maria Souza', 150, 12, 1, 'maria']);
+  assert.ok(e1.fees['2026-02'].paid);
+  await ok('login', { user: 'maria', pass: 'senha123' });
+  await bad(400, 'update_student', { ...ed, phone: '123' }, A);
+  await bad(400, 'update_student', { ...ed, name: '' }, A);
+  await bad(404, 'update_student', { ...ed, id: 'nada' }, A);
+  await bad(401, 'update_student', ed, m.token);
+  await bad(401, 'update_student', ed);
+  const pubTxt = JSON.stringify(await ok('public'));
+  for (const x of ['enrolled', 'phone', '11988887777', 'Maria Souza']) assert.ok(!pubTxt.includes(x), 'vazou: ' + x);
+
   // troca de acesso
   await ok('set_access', { id: a.id, user: 'maria2', pass: 'novasenha' }, A);
   await bad(401, 'login', { user: 'maria', pass: 'senha123' });
@@ -75,7 +92,7 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.strictEqual(p2.posts.length, 1);
   assert.strictEqual(p2.campaigns.find((c) => c.id === camp.id).raised, 200);
   const w = await ok('draw', { id: sor.id }, A);
-  assert.ok(['Ana', 'Bruno'].includes(w.winner));
+  assert.ok(['Ana Souza', 'Bruno'].includes(w.winner));
   await bad(409, 'draw', { id: sor.id }, A);
   await bad(409, 'join', { camp: sor.id }, m.token);
 

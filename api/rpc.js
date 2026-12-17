@@ -16,12 +16,35 @@ const date = (v) => {
   const d = new Date(v + 'T00:00:00Z');
   return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : '';
 };
+// Telefone com DDD, guardado só com os dígitos (aceita +55 na frente)
+const phone = (v) => {
+  let d = str(v, 40).replace(/\D/g, '');
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  if (d && d.length !== 10 && d.length !== 11) throw fail(400, 'Telefone inválido. Use DDD + número.');
+  return d;
+};
+// Dados cadastrais, usados tanto no cadastro quanto na edição
+function profile(b) {
+  const name = str(b.name, 80);
+  if (!name) throw fail(400, 'Informe o nome do aluno.');
+  return {
+    name,
+    birth: date(b.birth),
+    enrolled: date(b.enrolled),
+    category: str(b.category, 40),
+    parent: str(b.parent, 80),
+    phone: phone(b.phone),
+    value: Math.max(0, num(b.value)),
+    dueDay: Math.min(28, Math.max(1, Math.round(num(b.dueDay || 10, 10)))),
+    start: Math.min(11, Math.max(0, Math.round(num(b.start)))),
+  };
+}
 const list = (o) => Object.values(o || {});
 
 // Campos que qualquer visitante pode ver
 const pub = (s) => ({ id: s.id, name: s.name, birth: s.birth, category: s.category, note: s.note });
 // Campos financeiros: só o responsável do aluno e o administrador
-const priv = (s) => ({ ...pub(s), enrolled: s.enrolled || '', parent: s.parent, value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
+const priv = (s) => ({ ...pub(s), enrolled: s.enrolled || '', parent: s.parent, phone: s.phone || '', value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
 
 async function limit(redis, req, bucket, max) {
   const ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0].trim();
@@ -141,22 +164,7 @@ const actions = {
 
   async add_student(redis, b, req) {
     session(req, 'admin');
-    const name = str(b.name, 80);
-    if (!name) throw fail(400, 'Informe o nome do aluno.');
-    const s = {
-      id: id(),
-      name,
-      birth: /^\d{4}-\d{2}-\d{2}$/.test(b.birth || '') ? b.birth : '',
-      enrolled: date(b.enrolled),
-      category: str(b.category, 40),
-      note: '',
-      parent: str(b.parent, 80),
-      value: Math.max(0, num(b.value)),
-      dueDay: Math.min(28, Math.max(1, Math.round(num(b.dueDay, 10)))),
-      start: Math.min(11, Math.max(0, Math.round(num(b.start)))),
-      fees: {},
-      user: '',
-    };
+    const s = { id: id(), ...profile(b), note: '', fees: {}, user: '' };
     await redis.hset('students', { [s.id]: s });
     if (b.user || b.pass) {
       try {
@@ -183,12 +191,12 @@ const actions = {
     return { ok: true };
   },
 
-  async set_enrolled(redis, b, req) {
+  async update_student(redis, b, req) {
     session(req, 'admin');
     const s = await redis.hget('students', str(b.id, 40));
     if (!s) throw fail(404, 'Aluno não encontrado.');
-    if (b.enrolled && !date(b.enrolled)) throw fail(400, 'Data de matrícula inválida.');
-    await redis.hset('students', { [s.id]: { ...s, enrolled: date(b.enrolled) } });
+    // mantém mensalidades pagas, destaque e acesso dos pais
+    await redis.hset('students', { [s.id]: { ...s, ...profile(b) } });
     return { ok: true };
   },
 
