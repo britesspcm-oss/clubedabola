@@ -121,6 +121,9 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.deepStrictEqual([ac.open.map((x) => x.id), ac.paid.map((x) => x.id), ac.paid[0].paidAt], [[v2.id], [v1.id], '2026-12-02']);
   await ok('del_sales', { sid: a.id, ids: [v1.id] }, A); // pago não pode ser excluído
   assert.strictEqual((await acc()).paid.length, 1);
+  const mine = await ok('me', {}, m.token); // pais veem só a conta do próprio aluno
+  assert.deepStrictEqual([mine.snack.open.map((x) => x.id), mine.snack.paid.map((x) => x.id)], [[v2.id], [v1.id]]);
+  assert.deepStrictEqual((await ok('me', {}, j.token)).snack.open.map((x) => x.id), [v3.id]);
   await ok('unpay_sales', { sid: a.id, ids: [v1.id] }, A);
   ac = await acc();
   assert.deepStrictEqual([ac.open.length, ac.paid.length, ac.open.some((x) => x.paidAt)], [2, 0, false]);

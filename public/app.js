@@ -117,7 +117,7 @@ function vPais() {
   return `<div class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Aluno: ${esc(p.name)}</h2><button class="btn s g" data-act="logout">Sair</button></div></div>
 <div class="card"><h2>💸 Pagar com PIX</h2>${pix.code ? `<div class="mu">Recebedor: ${esc(pix.name || 'Escolinha')}</div><div class="pix">${esc(pix.code)}</div><button class="btn" data-copy="1">Copiar código PIX</button>` : '<div class="empty">A escolinha ainda não cadastrou o código PIX.</div>'}</div>
 <div class="card"><h2>Mensalidades · ${Y}</h2><div class="mu">Valor: ${brl(p.value)} · vencimento todo dia ${Math.min(28, +p.dueDay || 10)}</div><h3 style="margin-top:12px">Em aberto / a vencer</h3>${open.length ? open.map((f) => `<div class="fee"><span>${f.m}<br><span class="mu">vence ${fmtD(due(p, f.i))}</span></span><span class="tag ${TAG[f.st][1]}">${TAG[f.st][0]}</span></div>`).join('') : '<div class="empty">Tudo em dia! 🎉</div>'}
-<h3 style="margin-top:12px">Pagas</h3>${paid.length ? paid.map((f) => `<div class="fee"><span>${f.m}</span><span class="tag t-ok">Paga</span></div>`).join('') : '<div class="empty">Nenhuma mensalidade paga ainda.</div>'}</div>`;
+<h3 style="margin-top:12px">Pagas</h3>${paid.length ? paid.map((f) => `<div class="fee"><span>${f.m}</span><span class="tag t-ok">Paga</span></div>`).join('') : '<div class="empty">Nenhuma mensalidade paga ainda.</div>'}</div>${parentSnack()}`;
 }
 
 /* ----- administração ----- */
@@ -320,7 +320,7 @@ document.addEventListener('click', (e) => {
   if (act === 'login') {
     run(api('login', { user: val('lu'), pass: document.getElementById('lp').value })).then((r) => {
       if (!r) return;
-      ptok = r.token; ME = { student: r.student, pix: r.pix, joined: r.joined };
+      ptok = r.token; ME = { student: r.student, pix: r.pix, joined: r.joined, snack: r.snack };
       try { localStorage.setItem('ptok', ptok); } catch (x) {}
       render();
     });

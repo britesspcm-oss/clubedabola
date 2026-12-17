@@ -63,11 +63,11 @@ function accountView(s) {
 const selText = () => { const l = LH.open.filter((x) => SEL.has(x.id)); return `${l.length} item(ns) · ${cents(sumOf(l))}`; };
 
 /* ---------- relatório ---------- */
-function reportData() {
-  const all = LH.open.concat(LH.paid).filter((x) => (REP.st === 'all' || (REP.st === 'open') === !x.paidAt) && (!REP.from || x.date >= REP.from) && (!REP.to || x.date <= REP.to)).sort(byDate);
+function reportData(acc = LH, rep = REP) {
+  const all = acc.open.concat(acc.paid).filter((x) => (rep.st === 'all' || (rep.st === 'open') === !x.paidAt) && (!rep.from || x.date >= rep.from) && (!rep.to || x.date <= rep.to)).sort(byDate);
   const open = sumOf(all.filter((x) => !x.paidAt)), total = sumOf(all);
-  const period = REP.from || REP.to ? `${REP.from ? 'de ' + fmtD(REP.from) : 'desde o início'} ${REP.to ? 'até ' + fmtD(REP.to) : 'até hoje'}` : 'todo o período';
-  return { all, open, total, paid: total - open, period, kind: { all: 'todos os itens', open: 'itens em aberto', paid: 'itens pagos' }[REP.st] };
+  const period = rep.from || rep.to ? `${rep.from ? 'de ' + fmtD(rep.from) : 'desde o início'} ${rep.to ? 'até ' + fmtD(rep.to) : 'até hoje'}` : 'todo o período';
+  return { all, open, total, paid: total - open, period, kind: { all: 'todos os itens', open: 'itens em aberto', paid: 'itens pagos' }[rep.st] };
 }
 const sit = (x) => (x.paidAt ? 'Pago ' + fmtD(x.paidAt) : 'Em aberto');
 
@@ -85,8 +85,8 @@ function reportView(s) {
 const HELV = '278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584'.split(',').map(Number);
 const pdfClean = (t) => String(t).normalize('NFC').replace(/\s/g, ' ').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7e\xa1-\xff]/gu, '');
 const pdfWidth = (t, size) => [...t].reduce((a, c) => a + (HELV[c.normalize('NFD').charCodeAt(0) - 32] || 556), 0) * size / 1000;
-function makePdf(s) {
-  const r = reportData(), pages = [];
+function makePdf(s, r = reportData()) {
+  const pages = [];
   let ops, y;
   const text = (x, t, size = 10, bold = false, right = false, max = 0) => {
     t = pdfClean(t);
@@ -146,6 +146,18 @@ async function sharePdf(s) {
   toast(s.phone ? 'PDF baixado. Anexe na conversa.' : 'PDF baixado. Aluno sem telefone cadastrado.');
 }
 
+/* ---------- área dos pais (só consulta) ---------- */
+function parentSnack() {
+  const acc = ME.snack;
+  if (!acc) return '';
+  const open = [...acc.open].sort(byDate).reverse(), paid = [...acc.paid].sort((a, b) => b.paidAt.localeCompare(a.paidAt) || b.ts - a.ts);
+  const line = (x) => `<div class="fee"><span><b>${x.qty}x ${esc(x.name)}</b><br><span class="mu">${fmtD(x.date)} · ${cents(x.price)} cada${x.paidAt ? ' · pago em ' + fmtD(x.paidAt) : ''}</span></span><b>${cents(x.total)}</b></div>`;
+  return `<div class="card"><h2>🥪 Extrato da lanchonete</h2><div>Em aberto: <b style="color:var(${open.length ? '--er' : '--pr'})">${cents(sumOf(open))}</b></div>
+<h3 style="margin-top:12px">Itens em aberto</h3>${open.map(line).join('') || '<div class="empty">Nada em aberto. 🎉</div>'}
+<h3 style="margin-top:12px">Itens pagos</h3>${paid.slice(0, 20).map(line).join('') || '<div class="empty">Nenhum item pago ainda.</div>'}${paid.length > 20 ? '<div class="mu">Mostrando os 20 mais recentes. O PDF traz todos.</div>' : ''}
+${open.length || paid.length ? '<button class="btn g" style="margin-top:10px" data-sn="mypdf">Baixar extrato em PDF</button>' : ''}</div>`;
+}
+
 /* ---------- cliques ---------- */
 function snackClick(d) {
   const a = d.sn, was = arm;
@@ -170,6 +182,7 @@ function snackClick(d) {
   if (a === 'print') window.print();
   if (a === 'pdf') savePdf(makePdf(s));
   if (a === 'share') sharePdf(s);
+  if (a === 'mypdf') savePdf(makePdf(ME.student, reportData(ME.snack, { st: 'all', from: '', to: '' })));
 }
 document.addEventListener('change', (e) => {
   const d = e.target.dataset;

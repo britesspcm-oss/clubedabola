@@ -88,7 +88,7 @@ async function parentData(redis, sid) {
   if (!s) throw fail(401, 'Aluno não encontrado.');
   const pix = (await redis.hget('config', 'pix')) || {};
   const entries = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => e.camp);
-  return { student: priv(s), pix, joined: entries };
+  return { student: priv(s), pix, joined: entries, snack: await snackAccount(redis, sid) };
 }
 
 async function adminData(redis) {
