@@ -76,7 +76,7 @@ function reportView(s) {
   return `<div class="card noprint"><div class="head"><h2>Relatório da conta</h2><button class="btn s g" data-sn="closerep">Voltar</button></div>
 <div class="row">${fld('Mostrar', `<select data-rep="st">${[['open', 'Em aberto'], ['paid', 'Pagos'], ['all', 'Todos']].map(([k, l]) => `<option value="${k}" ${REP.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}${fld('De', `<input type="date" data-rep="from" value="${REP.from}">`)}${fld('Até', `<input type="date" data-rep="to" value="${REP.to}">`)}</div>
 <div class="acts wrap"><button class="btn" data-sn="print">Imprimir</button><button class="btn g" data-sn="pdf">Baixar PDF</button><button class="btn wa" data-sn="share">Enviar PDF no WhatsApp</button></div></div>
-<div class="card rep" id="rep"><h2>Escolinha de Futebol · Conta do BAR</h2><div>Aluno: <b>${esc(s.name)}</b></div>${s.parent ? `<div>Responsável: ${esc(s.parent)}</div>` : ''}<div class="mu">Período: ${r.period} · ${r.kind} · emitido em ${fmtD(TODAY)}</div>
+<div class="card rep" id="rep"><h2>Clube da Bola · Conta do BAR</h2><div>Aluno: <b>${esc(s.name)}</b></div>${s.parent ? `<div>Responsável: ${esc(s.parent)}</div>` : ''}<div class="mu">Período: ${r.period} · ${r.kind} · emitido em ${fmtD(TODAY)}</div>
 <table class="tb" style="margin:10px 0"><thead><tr><th>Data</th><th>Produto</th><th class="n">Qtd.</th><th class="n">Unitário</th><th class="n">Total</th><th>Situação</th></tr></thead><tbody>${r.all.map((x) => `<tr><td>${fmtD(x.date)}</td><td>${esc(x.name)}</td><td class="n">${x.qty}</td><td class="n">${cents(x.price)}</td><td class="n">${cents(x.total)}</td><td>${sit(x)}</td></tr>`).join('') || '<tr><td colspan="6">Nenhum item neste período.</td></tr>'}</tbody></table>
 <div>Total: <b>${cents(r.total)}</b></div><div>Pago: <b>${cents(r.paid)}</b></div><div>Em aberto: <b>${cents(r.open)}</b></div></div>`;
 }
@@ -98,7 +98,7 @@ function makePdf(s, r = reportData()) {
   const head = () => { text(45, 'Data', 9, true); text(110, 'Produto', 9, true); text(310, 'Qtd.', 9, true, true); text(380, 'Unitário', 9, true, true); text(455, 'Total', 9, true, true); text(470, 'Situação', 9, true); rule(); y -= 20; };
   const page = () => { ops = []; pages.push(ops); y = 790; };
   page();
-  text(45, 'Escolinha de Futebol', 16, true); y -= 20;
+  text(45, 'Clube da Bola', 16, true); y -= 20;
   text(45, 'Conta do BAR', 12); y -= 26;
   text(45, 'Aluno: ' + s.name, 11, true, false, 500); y -= 16;
   if (s.parent) { text(45, 'Responsável: ' + s.parent, 10, false, false, 500); y -= 16; }
