@@ -78,11 +78,28 @@ function tabs() {
   $('#nav').innerHTML = t.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
 }
 
+/* interação: só quem entrou na Área dos pais participa; visitante vê os totais */
+const REACT = [['like', '👍', 'Curtir'], ['love', '❤️', 'Amei'], ['ball', '⚽', 'Golaço']];
+const mine = () => (ME && ME.mine) || { react: {}, going: {}, cheers: [] };
+const pill = (on, attrs, label, n) => `<button class="pill ${on ? 'on' : ''}" aria-pressed="${on}" ${attrs}>${label}${n ? ` <b>${n}</b>` : ''}</button>`;
+function postActions(p) {
+  const my = mine(), c = p.react || {}, g = p.going || {};
+  return `${p.ask ? `<div class="ask"><b>Seu aluno vai?</b><div class="pills">${pill(my.going[p.id] === 'yes', `data-rsvp="${p.id}|yes"`, '✅ Vai', g.yes)}${pill(my.going[p.id] === 'no', `data-rsvp="${p.id}|no"`, '❌ Não vai', g.no)}</div></div>` : ''}<div class="pills">${REACT.map(([k, e, l]) => pill(my.react[p.id] === k, `data-react="${p.id}|${k}" aria-label="${l}${c[k] ? ', ' + c[k] : ''}"`, e, c[k])).join('')}</div>`;
+}
+const joinHint = () => (ME ? '' : '<div class="mu" style="margin:0 0 10px">Para participar, entre na <button class="link" data-t="pais">Área dos pais</button>.</div>');
+let acting = false;
+async function interact(action, data) {
+  if (!ptok || !ME) return toast('Entre na Área dos pais para participar.');
+  if (acting) return;
+  acting = true;
+  try { await run(api(action, data, ptok)); await Promise.all([loadMe(), loadPublic()]); } finally { acting = false; }
+}
+
 function vHome() {
   const bd = PUB.students.filter((s) => s.birth && +s.birth.slice(5, 7) === now.getMonth() + 1).sort((a, b) => a.birth.slice(8) - b.birth.slice(8));
   const posts = PUB.posts;
-  return `<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span>${s.birth.slice(8)}/${s.birth.slice(5, 7)} 🎉</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
-<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div></div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
+  return `<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span class="acts">${s.birth.slice(8)}/${s.birth.slice(5, 7)} ${pill(mine().cheers.includes(s.id), `data-cheer="${s.id}" aria-label="Dar parabéns para ${esc(s.name)}"`, '🎉 Parabéns', (PUB.cheers || {})[s.id])}</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
+${bd.length || posts.length ? joinHint() : ''}<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div>${postActions(p)}</div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
 }
 
 const avatar = (s) => (s.photo ? `<img class="av big" src="/api/photo?id=${esc(s.id)}&v=${+s.photo}" alt="Foto de ${esc(s.name)}" width="96" height="96" loading="lazy">` : `<div class="av big">${esc((s.name || '?')[0].toUpperCase())}</div>`);
@@ -211,9 +228,15 @@ ${R.length ? `<div class="find"><input id="q" type="search" aria-label="Pesquisa
 <div class="mu" style="margin-top:6px">Toque no mês para marcar como pago:</div><div class="chips">${MES.map((m, i) => { const x = status(s, i); return `<button class="chip ${x === 'ok' ? 'p' : ''}" data-fee="${s.id}|${i}" ${x === 'na' ? 'style="opacity:.45"' : ''}>${m.slice(0, 3)}</button>`; }).join('')}</div></div>`).join('') || '<div class="empty">Nenhum aluno ainda. Clique em "+ Novo aluno".</div>'}`;
 }
 
+function goingList(p) {
+  const g = (ADM.going || {})[p.id] || { yes: [], no: [] };
+  const row = (t, l) => `<div style="margin-top:6px"><b>${t} (${l.length})</b>${l.length ? ': ' + l.map(esc).join(', ') : ''}</div>`;
+  return `<div class="ask">${row('✅ Vão', g.yes)}${row('❌ Não vão', g.no)}<div class="mu" style="margin-top:6px">Sem resposta: ${Math.max(0, ADM.students.length - g.yes.length - g.no.length)}</div></div>`;
+}
+
 function admPosts() {
-  return `<div class="card"><h2>Novo recado</h2><input id="pt" maxlength="120" placeholder="Título"><textarea id="px" rows="4" placeholder="Mensagem para os pais"></textarea><button class="btn" data-act="post">Publicar recado</button></div>
-<h2>Recados publicados</h2>${PUB.posts.map((p) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(p.title)}</h3><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu">${new Date(p.ts).toLocaleDateString('pt-BR')}</div></div>`).join('') || '<div class="empty">Nenhum recado publicado.</div>'}`;
+  return `<div class="card"><h2>Novo recado</h2><input id="pt" maxlength="120" placeholder="Título"><textarea id="px" rows="4" placeholder="Mensagem para os pais"></textarea>${fld('Pedir confirmação de presença?', '<select id="pq"><option value="">Não</option><option value="1">Sim, perguntar "Seu aluno vai?"</option></select>')}<button class="btn" data-act="post">Publicar recado</button></div>
+<h2>Recados publicados</h2>${PUB.posts.map((p) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(p.title)}</h3><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu">${new Date(p.ts).toLocaleDateString('pt-BR')}${REACT.map(([k, e]) => ((p.react || {})[k] ? ` · ${e} ${p.react[k]}` : '')).join('')}</div>${p.ask ? goingList(p) : ''}</div>`).join('') || '<div class="empty">Nenhum recado publicado.</div>'}`;
 }
 
 function admCamps() {
@@ -256,7 +279,7 @@ function render() {
   filterStudents();
 }
 let lastScr = '';
-const clear = (...ids) => ids.forEach((i) => { const el = document.getElementById(i); if (el) el.value = el.defaultValue; });
+const clear = (...ids) => ids.forEach((i) => { const el = document.getElementById(i); if (!el) return; if (el.tagName === 'SELECT') el.selectedIndex = Math.max(0, [...el.options].findIndex((o) => o.defaultSelected)); else el.value = el.defaultValue; });
 document.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 50));
 
 /* ---------- foto ---------- */
@@ -288,7 +311,7 @@ document.addEventListener('click', (e) => {
   const d = b.dataset;
   const ae = document.activeElement;
   if (ae && ae !== document.body && ae !== b && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { pending = true; setTimeout(() => ae.blur(), 0); }
-  if (d.t) { tab = d.t; arm = ''; ED = ''; QS = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
+  if (d.t) { tab = d.t; arm = ''; ED = ''; QS = ''; if (tab === 'home') { loadPublic(); loadMe(); } if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
   if (d.at) { AT = d.at; ED = ''; QS = ''; arm = ''; if (AT === 'lanche') openSnack(); render(); return; }
   if (d.sn) { snackClick(d); return; }
   if (d.ed !== undefined) { ED = d.ed; arm = ''; render(); window.scrollTo(0, 0); return; }
@@ -312,6 +335,9 @@ document.addEventListener('click', (e) => {
     afterAdmin(api(act, { id }, atok), 'Removido!').then((r) => { if (r && ED === id) { ED = ''; render(); } });
     return;
   }
+  if (d.react) { const [post, v] = d.react.split('|'); interact('react', { post, v: mine().react[post] === v ? '' : v }); return; }
+  if (d.rsvp) { const [post, v] = d.rsvp.split('|'); interact('rsvp', { post, v: mine().going[post] === v ? '' : v }); return; }
+  if (d.cheer) { interact('cheer', { id: d.cheer, v: mine().cheers.includes(d.cheer) ? 0 : 1 }); return; }
   if (d.join) { run(api('join', { camp: d.join }, ptok), 'Inscrição feita!').then(() => Promise.all([loadMe(), loadPublic()])); return; }
   if (d.draw) { afterAdmin(api('draw', { id: d.draw }, atok), 'Sorteio realizado!'); return; }
   if (d.raise) { afterAdmin(api('raise', { id: d.raise, raised: val('r' + d.raise) }, atok), 'Atualizado!').then((r) => { if (r) clear('r' + d.raise); }); return; }
@@ -320,7 +346,7 @@ document.addEventListener('click', (e) => {
   if (act === 'login') {
     run(api('login', { user: val('lu'), pass: document.getElementById('lp').value })).then((r) => {
       if (!r) return;
-      ptok = r.token; ME = { student: r.student, pix: r.pix, joined: r.joined, snack: r.snack };
+      ptok = r.token; ME = { student: r.student, pix: r.pix, joined: r.joined, snack: r.snack, mine: r.mine };
       try { localStorage.setItem('ptok', ptok); } catch (x) {}
       render();
     });
@@ -343,7 +369,7 @@ document.addEventListener('click', (e) => {
     const p = novo ? api('add_student', { ...data, user: val('su'), pass: document.getElementById('sw').value }, atok) : api('update_student', { ...data, id: ED }, atok);
     afterAdmin(p, novo ? 'Aluno cadastrado!' : 'Dados salvos!').then((r) => { if (r && ED === at) { ED = ''; if (novo) QS = ''; render(); window.scrollTo(0, 0); } }).finally(() => { busy = false; });
   }
-  if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px') }, atok), 'Recado publicado!').then((r) => { if (r) clear('pt', 'px'); });
+  if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px'), ask: val('pq') }, atok), 'Recado publicado!').then((r) => { if (r) clear('pt', 'px', 'pq'); });
   if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) clear('cn', 'cd', 'cg', 'cp'); });
 });
 

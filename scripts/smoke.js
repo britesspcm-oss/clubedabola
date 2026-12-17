@@ -132,6 +132,37 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.strictEqual((await ok('snack_data', {}, A)).open.length, 2);
   assert.ok(!JSON.stringify(await ok('public')).includes('Suco'));
 
+  // interação no mural
+  const r1 = await ok('add_post', { title: 'Amistoso', text: 'Sábado', ask: 1 }, A), r2 = await ok('add_post', { title: 'Aviso', text: '' }, A);
+  const post = async (i) => (await ok('public')).posts.find((x) => x.id === i);
+  for (const x of ['react', 'rsvp', 'cheer']) { await bad(401, x, { post: r1.id, v: 'yes' }); await bad(401, x, { post: r1.id, v: 'yes' }, A); }
+  await bad(400, 'react', { post: r1.id, v: 'xx' }, m.token);
+  await bad(404, 'react', { post: 'nada', v: 'like' }, m.token);
+  await bad(400, 'rsvp', { post: r2.id, v: 'yes' }, m.token);
+  await ok('react', { post: r1.id, v: 'like' }, m.token);
+  await ok('react', { post: r1.id, v: 'love' }, m.token); // troca, não soma
+  await ok('react', { post: r1.id, v: 'love' }, j.token);
+  await ok('rsvp', { post: r1.id, v: 'yes' }, m.token);
+  await ok('rsvp', { post: r1.id, v: 'no' }, j.token);
+  const i1 = await post(r1.id);
+  assert.deepStrictEqual([i1.react, i1.going], [{ love: 2 }, { yes: 1, no: 1 }]);
+  assert.deepStrictEqual((await ok('admin_data', {}, A)).going[r1.id], { yes: ['Ana Souza'], no: ['Bruno'] });
+  assert.ok(!JSON.stringify(i1).includes(a.id), 'público não vê quem respondeu');
+  assert.deepStrictEqual([(await ok('me', {}, m.token)).mine.react, (await ok('me', {}, j.token)).mine.going], [{ [r1.id]: 'love' }, { [r1.id]: 'no' }]);
+  await ok('react', { post: r1.id, v: '' }, j.token);
+  assert.deepStrictEqual((await post(r1.id)).react, { love: 1 });
+  const mm = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', month: '2-digit' }).format(new Date());
+  await ok('update_student', { ...ed, birth: `2015-${mm}-04` }, A);
+  await ok('cheer', { id: a.id, v: 1 }, j.token);
+  await ok('cheer', { id: a.id, v: 1 }, j.token);
+  assert.deepStrictEqual((await ok('public')).cheers, { [a.id]: 1 });
+  await ok('update_student', { ...ed, birth: `2015-${mm === '01' ? '02' : '01'}-04` }, A);
+  await bad(400, 'cheer', { id: a.id, v: 1 }, j.token);
+  await ok('update_student', ed, A);
+  await ok('del_post', { id: r1.id }, A);
+  assert.deepStrictEqual((await ok('me', {}, m.token)).mine.react, {}, 'apagar recado apaga as interações');
+  await ok('react', { post: r2.id, v: 'ball' }, j.token);
+
   // troca de acesso
   await ok('set_access', { id: a.id, user: 'maria2', pass: 'novasenha' }, A);
   await bad(401, 'login', { user: 'maria', pass: 'senha123' });
@@ -149,7 +180,7 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('join', { camp: sor.id }, j.token); // repetir não duplica
   const p2 = await ok('public');
   assert.strictEqual(p2.counts[sor.id], 2);
-  assert.strictEqual(p2.posts.length, 1);
+  assert.strictEqual(p2.posts.length, 2);
   assert.strictEqual(p2.campaigns.find((c) => c.id === camp.id).raised, 200);
   const w = await ok('draw', { id: sor.id }, A);
   assert.ok(['Ana Souza', 'Bruno'].includes(w.winner));
@@ -160,6 +191,8 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('del_student', { id: b.id }, A);
   assert.strictEqual((await getPhoto(b.id)).status, 404, 'remover aluno apaga a foto');
   assert.ok(!(await ok('snack_data', {}, A)).open.some((x) => x.sid === b.id), 'remover aluno apaga a conta');
+  assert.ok((await ok('public')).posts.every((x) => !Object.keys(x.react).length), 'remover aluno apaga as reações');
+  await bad(401, 'react', { post: r2.id, v: 'like' }, j.token);
   await bad(401, 'login', { user: 'joao', pass: 'senha456' });
   assert.strictEqual((await ok('public')).counts[sor.id], 1);
 
