@@ -41,3 +41,6 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-
 .fld input,.fld select{margin-top:2px}
 .head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.head h2{margin:0}
 .card a{color:var(--pr)}
+.find{display:flex;align-items:center;gap:12px;margin-bottom:12px}.find input{flex:1;min-width:0;margin:0}
+.total{flex:none;color:var(--mu);font-size:.85rem;text-align:right}.total b{color:var(--pr);font-size:1.1rem}
+[hidden]{display:none!important}

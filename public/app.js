@@ -23,7 +23,7 @@ const TAG = { ok: ['Paga', 't-ok'], er: ['Em atraso', 't-er'], wa: ['A vencer', 
 const SL = { ok: 'Pago', er: 'Não pago (vencido)', wa: 'Não pago (a vencer)' };
 
 /* ---------- estado ---------- */
-let tab = 'home', AT = 'alunos', ED = '', busy = false, FM = now.getMonth(), FF = 'er', PS = 'all';
+let tab = 'home', AT = 'alunos', ED = '', QS = '', busy = false, FM = now.getMonth(), FF = 'er', PS = 'all';
 let PUB = { students: [], posts: [], campaigns: [], counts: {} };
 let ME = null, ADM = null, loaded = false;
 let msg = '', arm = '', pending = false;
@@ -184,11 +184,25 @@ ${n ? '' : `<div class="card"><h2>Acesso dos pais</h2><div class="mu">Para troca
 <div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
 }
 
+// Pesquisa sem diferenciar maiúsculas nem acentos
+const plain = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function filterStudents() {
+  const total = document.getElementById('qt');
+  if (!total) return;
+  const words = plain(QS).split(/\s+/).filter(Boolean);
+  const cards = [...document.querySelectorAll('[data-nome]')];
+  let n = 0;
+  cards.forEach((c) => { const ok = words.every((w) => c.dataset.nome.includes(w)); c.hidden = !ok; if (ok) n++; });
+  total.innerHTML = `<b>${words.length ? n + ' de ' + cards.length : cards.length}</b> ${cards.length === 1 ? 'aluno cadastrado' : 'alunos cadastrados'}`;
+  document.getElementById('q0').hidden = n > 0;
+}
+
 function admStudents(R) {
   if (ED === 'new') return studentForm(null);
   const cur = R.find((s) => s.id === ED);
   if (cur) return studentForm(cur);
-  return `<div class="head"><h2>Alunos (${R.length})</h2><button class="btn" data-ed="new">+ Novo aluno</button></div>${R.map((s) => `<div class="card"><div class="head"><h3 style="margin:0">${esc(s.name)} <span class="mu">${esc(s.category || '')}</span></h3><button class="btn s g" data-ed="${s.id}">Editar</button></div>
+  return `<div class="head"><h2>Alunos</h2><button class="btn" data-ed="new">+ Novo aluno</button></div>
+${R.length ? `<div class="find"><input id="q" type="search" aria-label="Pesquisar aluno por nome" placeholder="Pesquisar por nome" autocomplete="off" value="${esc(QS)}"><div class="total" id="qt" aria-live="polite"></div></div><div class="empty" id="q0" hidden>Nenhum aluno encontrado com esse nome.</div>` : ''}${R.map((s) => `<div class="card" data-nome="${esc(plain(s.name))}"><div class="head"><h3 style="margin:0">${esc(s.name)} <span class="mu">${esc(s.category || '')}</span></h3><button class="btn s g" data-ed="${s.id}">Editar</button></div>
 <div class="mu">Responsável: ${esc(s.parent || 'não informado')} · Telefone: ${s.phone ? `<a href="tel:+55${esc(s.phone)}">${esc(fmtTel(s.phone))}</a>` : 'não informado'}</div>
 <div class="mu">Matrícula: ${s.enrolled ? fmtD(s.enrolled) : 'não informada'} · ${brl(s.value)}, dia ${+s.dueDay || 10} · Usuário dos pais: ${esc(s.user || 'sem acesso')}</div>
 <div class="mu" style="margin-top:6px">Toque no mês para marcar como pago:</div><div class="chips">${MES.map((m, i) => { const x = status(s, i); return `<button class="chip ${x === 'ok' ? 'p' : ''}" data-fee="${s.id}|${i}" ${x === 'na' ? 'style="opacity:.45"' : ''}>${m.slice(0, 3)}</button>`; }).join('')}</div></div>`).join('') || '<div class="empty">Nenhum aluno ainda. Clique em "+ Novo aluno".</div>'}`;
@@ -236,6 +250,7 @@ function render() {
   const v = { home: vHome, pais: vPais, alunos: vAlunos, camp: vCamp, admin: vAdmin }[tab]();
   $('#app').innerHTML = v + (msg ? `<div class="card" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--pr);color:#fff;padding:10px 18px;border-radius:99px;z-index:9">${esc(msg)}</div>` : '');
   for (const i of Object.keys(keep)) { const el = document.getElementById(i); if (el) el.value = keep[i]; }
+  filterStudents();
 }
 let lastScr = '';
 const clear = (...ids) => ids.forEach((i) => { const el = document.getElementById(i); if (el) el.value = el.defaultValue; });
@@ -250,7 +265,7 @@ document.addEventListener('click', (e) => {
   const d = b.dataset;
   const ae = document.activeElement;
   if (ae && ae !== document.body && ae !== b && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { pending = true; setTimeout(() => ae.blur(), 0); }
-  if (d.t) { tab = d.t; arm = ''; ED = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
+  if (d.t) { tab = d.t; arm = ''; ED = ''; QS = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
   if (d.at) { AT = d.at; ED = ''; arm = ''; render(); return; }
   if (d.ed !== undefined) { ED = d.ed; arm = ''; render(); window.scrollTo(0, 0); return; }
   if (d.copy) { copy(ME.pix.code); return; }
@@ -295,12 +310,13 @@ document.addEventListener('click', (e) => {
     const data = { name: val('sn'), birth: val('sb'), enrolled: val('se'), category: val('sc'), parent: val('sp'), phone: val('st'), value: val('sv'), dueDay: val('sd'), start: val('sm') };
     const at = ED, novo = ED === 'new';
     const p = novo ? api('add_student', { ...data, user: val('su'), pass: document.getElementById('sw').value }, atok) : api('update_student', { ...data, id: ED }, atok);
-    afterAdmin(p, novo ? 'Aluno cadastrado!' : 'Dados salvos!').then((r) => { if (r && ED === at) { ED = ''; render(); window.scrollTo(0, 0); } }).finally(() => { busy = false; });
+    afterAdmin(p, novo ? 'Aluno cadastrado!' : 'Dados salvos!').then((r) => { if (r && ED === at) { ED = ''; if (novo) QS = ''; render(); window.scrollTo(0, 0); } }).finally(() => { busy = false; });
   }
   if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px') }, atok), 'Recado publicado!').then((r) => { if (r) clear('pt', 'px'); });
   if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) clear('cn', 'cd', 'cg', 'cp'); });
 });
 
+document.addEventListener('input', (e) => { if (e.target.id === 'q') { QS = e.target.value; filterStudents(); } });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'fm') { FM = +e.target.value; render(); }
   if (e.target.id === 'ff') { FF = e.target.value; render(); }
