@@ -69,7 +69,7 @@ async function loadAdmin() {
   render();
 }
 function logoutParent() { ptok = ''; ME = null; try { localStorage.removeItem('ptok'); } catch (e) {} }
-function logoutAdmin() { atok = ''; ADM = null; try { sessionStorage.removeItem('atok'); } catch (e) {} }
+function logoutAdmin() { atok = ''; ADM = null; resetSnack(); try { sessionStorage.removeItem('atok'); } catch (e) {} }
 const reloadAll = () => Promise.all([loadPublic(), loadAdmin(), loadMe()]);
 
 /* ---------- telas ---------- */
@@ -184,7 +184,7 @@ ${n ? `<div class="row">${fld('Usuário dos pais', '<input id="su" autocapitaliz
 ${n ? '<div class="mu" style="text-align:center">Depois de cadastrar, clique em Editar para colocar a foto.</div>' : `<div class="card" style="text-align:center"><h2>Foto do aluno</h2>${avatar(s)}<div class="mu" style="margin-bottom:8px">A foto aparece no mural de alunos, que é público. Use só com autorização do responsável.</div><input type="file" accept="image/*" data-file="${s.id}" hidden><button class="btn g" data-pick="1">${s.photo ? 'Trocar foto' : 'Escolher foto'}</button> ${s.photo ? `<button class="btn d" data-nophoto="${s.id}">${arm === 'photo' ? 'Confirmar?' : 'Remover foto'}</button>` : ''}</div>
 <div class="card"><h2>Acesso dos pais</h2><div class="mu">Para trocar o usuário ou a senha, preencha os dois campos.</div><div class="row">${fld('Usuário', `<input id="au${s.id}" value="${v(s.user)}" autocapitalize="none" autocomplete="off">`)}${fld('Nova senha (mín. 6)', `<input id="aw${s.id}" autocomplete="off">`)}</div><button class="btn g" data-acc="${s.id}">Salvar acesso</button></div>
 <div class="card"><h2>Destaque no mural</h2><input id="n${s.id}" maxlength="80" aria-label="Destaque" placeholder="Ex.: Craque do mês" value="${v(s.note)}"><button class="btn g" data-note="${s.id}">Salvar destaque</button></div>
-<div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
+<div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades, a foto, a conta da lanchonete (mesmo com valor em aberto) e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
 }
 
 // Pesquisa sem diferenciar maiúsculas nem acentos
@@ -228,8 +228,8 @@ function admPix(pix) {
 function vAdmin() {
   if (!atok || !ADM) return gate();
   const R = ADM.students;
-  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['camp', 'Campanhas'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
-  const body = { alunos: () => admStudents(R), recados: admPosts, camp: admCamps, fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
+  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['camp', 'Campanhas'], ['lanche', 'Lanchonete'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
+  const body = { alunos: () => admStudents(R), recados: admPosts, camp: admCamps, lanche: () => admSnack(R), fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
   return `<div class="sub">${T.map(([k, l]) => `<button class="btn s ${AT === k ? '' : 'g'}" data-at="${k}">${l}</button>`).join('')}<button class="btn s d" data-act="alogout">Sair</button></div>${body}`;
 }
 
@@ -241,7 +241,7 @@ function render() {
   tabs();
   if (!loaded) { $('#app').innerHTML = '<div class="empty">Carregando…</div>'; return; }
   // Guarda o que foi digitado e ainda não foi salvo, para um aviso na tela não apagar o formulário
-  const scr = [tab, AT, ED, !!ME, !!ADM].join('|');
+  const scr = [tab, AT, ED, !!ME, !!ADM, snackScreen()].join('|');
   const keep = {};
   if (scr === lastScr) {
     document.querySelectorAll('#app input[id],#app textarea[id],#app select[id]').forEach((el) => {
@@ -251,7 +251,7 @@ function render() {
   }
   lastScr = scr;
   const v = { home: vHome, pais: vPais, alunos: vAlunos, camp: vCamp, admin: vAdmin }[tab]();
-  $('#app').innerHTML = v + (msg ? `<div class="card" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--pr);color:#fff;padding:10px 18px;border-radius:99px;z-index:9">${esc(msg)}</div>` : '');
+  $('#app').innerHTML = v + (msg ? `<div class="card toast" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--pr);color:#fff;padding:10px 18px;border-radius:99px;z-index:9">${esc(msg)}</div>` : '');
   for (const i of Object.keys(keep)) { const el = document.getElementById(i); if (el) el.value = keep[i]; }
   filterStudents();
 }
@@ -289,7 +289,8 @@ document.addEventListener('click', (e) => {
   const ae = document.activeElement;
   if (ae && ae !== document.body && ae !== b && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { pending = true; setTimeout(() => ae.blur(), 0); }
   if (d.t) { tab = d.t; arm = ''; ED = ''; QS = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
-  if (d.at) { AT = d.at; ED = ''; arm = ''; render(); return; }
+  if (d.at) { AT = d.at; ED = ''; QS = ''; arm = ''; if (AT === 'lanche') openSnack(); render(); return; }
+  if (d.sn) { snackClick(d); return; }
   if (d.ed !== undefined) { ED = d.ed; arm = ''; render(); window.scrollTo(0, 0); return; }
   if (d.copy) { copy(ME.pix.code); return; }
   if (d.csv) { csvDown(ADM.students); return; }

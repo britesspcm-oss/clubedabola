@@ -102,6 +102,33 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.strictEqual(pb.students.find((s) => s.id === a.id).birth, '0000-12-04');
   assert.ok(!JSON.stringify(pb).includes('2015-12'));
 
+  // lanchonete
+  for (const x of ['snack_data', 'save_product', 'add_sale', 'pay_sales', 'unpay_sales', 'del_sales', 'snack_account', 'del_product']) { await bad(401, x, {}, m.token); await bad(401, x); }
+  await bad(400, 'save_product', { name: 'Suco', price: 0 }, A);
+  const suco = await ok('save_product', { name: 'Suco', price: '5.55' }, A);
+  const sale = (sid, qty = 1, date = '2026-12-01') => ok('add_sale', { sid, product: suco.id, qty, date }, A);
+  const v1 = await sale(a.id, 3), v2 = await sale(a.id), v3 = await sale(b.id);
+  await bad(400, 'add_sale', { sid: a.id, product: suco.id, qty: 1.5, date: '2026-12-01' }, A);
+  await bad(400, 'add_sale', { sid: a.id, product: suco.id, qty: 1, date: '2026-13-01' }, A);
+  await bad(404, 'add_sale', { sid: 'x', product: suco.id, qty: 1, date: '2026-12-01' }, A);
+  await ok('save_product', { id: suco.id, name: 'Suco grande', price: 9 }, A);
+  const acc = () => ok('snack_account', { sid: a.id }, A);
+  assert.strictEqual((await acc()).open.find((x) => x.id === v1.id).total, 1665, 'preço novo não muda lançamento antigo');
+  await bad(409, 'pay_sales', { sid: a.id, ids: [v3.id], date: '2026-12-02' }, A); // item de outro aluno
+  await ok('pay_sales', { sid: a.id, ids: [v1.id], date: '2026-12-02' }, A);
+  await bad(409, 'pay_sales', { sid: a.id, ids: [v1.id], date: '2026-12-02' }, A);
+  let ac = await acc();
+  assert.deepStrictEqual([ac.open.map((x) => x.id), ac.paid.map((x) => x.id), ac.paid[0].paidAt], [[v2.id], [v1.id], '2026-12-02']);
+  await ok('del_sales', { sid: a.id, ids: [v1.id] }, A); // pago não pode ser excluído
+  assert.strictEqual((await acc()).paid.length, 1);
+  await ok('unpay_sales', { sid: a.id, ids: [v1.id] }, A);
+  ac = await acc();
+  assert.deepStrictEqual([ac.open.length, ac.paid.length, ac.open.some((x) => x.paidAt)], [2, 0, false]);
+  await ok('del_sales', { sid: a.id, ids: [v2.id] }, A);
+  await ok('del_product', { id: suco.id }, A);
+  assert.strictEqual((await ok('snack_data', {}, A)).open.length, 2);
+  assert.ok(!JSON.stringify(await ok('public')).includes('Suco'));
+
   // troca de acesso
   await ok('set_access', { id: a.id, user: 'maria2', pass: 'novasenha' }, A);
   await bad(401, 'login', { user: 'maria', pass: 'senha123' });
@@ -129,6 +156,7 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   // remoção
   await ok('del_student', { id: b.id }, A);
   assert.strictEqual((await getPhoto(b.id)).status, 404, 'remover aluno apaga a foto');
+  assert.ok(!(await ok('snack_data', {}, A)).open.some((x) => x.sid === b.id), 'remover aluno apaga a conta');
   await bad(401, 'login', { user: 'joao', pass: 'senha456' });
   assert.strictEqual((await ok('public')).counts[sor.id], 1);
 

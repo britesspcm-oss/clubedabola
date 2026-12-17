@@ -113,6 +113,21 @@ async function setAccess(redis, sid, user, pass) {
   await redis.hset('students', { [sid]: { ...s, user } });
 }
 
+// ---------- lanchonete ----------
+// Valores em centavos. Itens em aberto de todos ficam em "snack_open"; os pagos, em "snack_paid:<aluno>".
+async function snackAccount(redis, sid) {
+  const [open, paid] = await Promise.all([redis.hgetall('snack_open'), redis.hgetall('snack_paid:' + sid)]);
+  const p = paid || {};
+  return { open: list(open).filter((x) => x.sid === sid && !p[x.id]), paid: list(paid) };
+}
+const idList = (v) => {
+  const ids = [...new Set((Array.isArray(v) ? v : []).map((x) => str(x, 40)))];
+  if (!ids.length) throw fail(400, 'Selecione pelo menos um item.');
+  if (ids.length > 500) throw fail(400, 'Selecione no máximo 500 itens por vez.');
+  return ids;
+};
+const pick = (items, ids) => Object.fromEntries(items.filter((x) => ids.includes(x.id)).map((x) => [x.id, x]));
+
 const actions = {
   // ---------- público ----------
   async public(redis) {
@@ -219,6 +234,84 @@ const actions = {
     return { ok: true };
   },
 
+  async snack_data(redis, b, req) {
+    session(req, 'admin');
+    const [products, open] = await Promise.all([redis.hgetall('snack_products'), redis.hgetall('snack_open')]);
+    return { products: list(products).sort((x, y) => x.name.localeCompare(y.name, 'pt-BR')), open: list(open) };
+  },
+
+  async snack_account(redis, b, req) {
+    session(req, 'admin');
+    return snackAccount(redis, str(b.sid, 40));
+  },
+
+  async save_product(redis, b, req) {
+    session(req, 'admin');
+    const name = str(b.name, 60);
+    const price = Math.round(num(b.price) * 100);
+    if (!name) throw fail(400, 'Informe o nome do produto.');
+    if (!(price > 0 && price <= 1000000)) throw fail(400, 'Informe um preço válido.');
+    let pid = str(b.id, 40);
+    if (pid && !(await redis.hget('snack_products', pid))) throw fail(404, 'Produto não encontrado.');
+    pid = pid || id();
+    await redis.hset('snack_products', { [pid]: { id: pid, name, price } });
+    return { id: pid };
+  },
+
+  async del_product(redis, b, req) {
+    session(req, 'admin');
+    await redis.hdel('snack_products', str(b.id, 40));
+    return { ok: true };
+  },
+
+  async add_sale(redis, b, req) {
+    session(req, 'admin');
+    const sid = str(b.sid, 40);
+    const [s, p] = await Promise.all([redis.hget('students', sid), redis.hget('snack_products', str(b.product, 40))]);
+    if (!s) throw fail(404, 'Aluno não encontrado.');
+    if (!p) throw fail(404, 'Escolha um produto.');
+    const qty = num(b.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 999) throw fail(400, 'Quantidade inválida.');
+    const day = date(b.date);
+    if (!day) throw fail(400, 'Data inválida.');
+    // nome e preço são copiados: mudar o produto depois não altera o que já foi lançado
+    const x = { id: id(), sid, name: p.name, price: p.price, qty, total: p.price * qty, date: day, ts: Date.now() };
+    await redis.hset('snack_open', { [x.id]: x });
+    return { id: x.id };
+  },
+
+  async pay_sales(redis, b, req) {
+    session(req, 'admin');
+    const sid = str(b.sid, 40), ids = idList(b.ids), paidAt = date(b.date);
+    if (!paidAt) throw fail(400, 'Data inválida.');
+    const items = pick((await snackAccount(redis, sid)).open, ids);
+    const found = Object.keys(items);
+    if (!found.length) throw fail(409, 'Esses itens já foram baixados.');
+    for (const k of found) items[k] = { ...items[k], paidAt };
+    await redis.hset('snack_paid:' + sid, items); // grava antes de tirar do aberto, para nunca perder um lançamento
+    await redis.hdel('snack_open', ...found);
+    return { n: found.length };
+  },
+
+  async unpay_sales(redis, b, req) {
+    session(req, 'admin');
+    const sid = str(b.sid, 40);
+    const items = pick((await snackAccount(redis, sid)).paid, idList(b.ids));
+    const found = Object.keys(items);
+    if (!found.length) throw fail(404, 'Item não encontrado.');
+    for (const k of found) { const { paidAt, ...x } = items[k]; items[k] = x; }
+    await redis.hset('snack_open', items);
+    await redis.hdel('snack_paid:' + sid, ...found);
+    return { n: found.length };
+  },
+
+  async del_sales(redis, b, req) {
+    session(req, 'admin');
+    const found = Object.keys(pick((await snackAccount(redis, str(b.sid, 40))).open, idList(b.ids)));
+    if (found.length) await redis.hdel('snack_open', ...found);
+    return { n: found.length };
+  },
+
   async toggle_fee(redis, b, req) {
     session(req, 'admin');
     if (!/^\d{4}-\d{2}$/.test(b.key || '')) throw fail(400, 'Mês inválido.');
@@ -237,6 +330,9 @@ const actions = {
     if (!s) return { ok: true };
     await redis.hdel('students', sid);
     await redis.hdel('photos', sid);
+    const acc = await snackAccount(redis, sid);
+    if (acc.open.length) await redis.hdel('snack_open', ...acc.open.map((x) => x.id));
+    if (acc.paid.length) await redis.hdel('snack_paid:' + sid, ...acc.paid.map((x) => x.id));
     if (s.user) await redis.hdel('users', s.user.toLowerCase());
     const mine = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => `${e.camp}_${e.kid}`);
     if (mine.length) await redis.hdel('entries', ...mine);

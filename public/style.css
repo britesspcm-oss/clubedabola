@@ -47,3 +47,13 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-
 [hidden]{display:none!important}
 .acts{display:flex;flex:none;gap:6px;align-items:center}
 .btn.wa,.card a.btn.wa{background:#25d366;color:#06331a;text-decoration:none}
+.item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--bd)}.item:last-child{border:0}
+.item>span:nth-child(2){flex:1;min-width:0}.item input[type=checkbox]{width:20px;height:20px;flex:none;margin:0}
+.item b{overflow-wrap:anywhere}.acts.wrap{flex-wrap:wrap;margin-top:10px}
+.rep{overflow-x:auto}.rep .tb td:nth-child(2){white-space:normal;min-width:110px}.rep .n{text-align:right!important}
+@media print{
+:root,:root[data-theme="dark"],:root:not([data-theme="light"]){--bg:#fff;--card:#fff;--tx:#000;--mu:#333;--pr:#000;--pr2:#eee;--bd:#999;--wa:#000;--er:#000;color-scheme:light}
+@page{margin:15mm}
+header,nav,.sub,.noprint,.toast{display:none!important}
+main{max-width:none;padding:0}.rep{border:0;padding:0;overflow:visible}.tb tr{break-inside:avoid}
+}
