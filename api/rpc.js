@@ -10,12 +10,18 @@ const fail = (status, error) => Object.assign(new Error(error), { status });
 const id = () => crypto.randomBytes(6).toString('hex');
 const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+// Aceita só datas reais no formato AAAA-MM-DD; qualquer outra coisa vira vazio
+const date = (v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return '';
+  const d = new Date(v + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : '';
+};
 const list = (o) => Object.values(o || {});
 
 // Campos que qualquer visitante pode ver
 const pub = (s) => ({ id: s.id, name: s.name, birth: s.birth, category: s.category, note: s.note });
 // Campos financeiros: só o responsável do aluno e o administrador
-const priv = (s) => ({ ...pub(s), parent: s.parent, value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
+const priv = (s) => ({ ...pub(s), enrolled: s.enrolled || '', parent: s.parent, value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
 
 async function limit(redis, req, bucket, max) {
   const ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0].trim();
@@ -141,6 +147,7 @@ const actions = {
       id: id(),
       name,
       birth: /^\d{4}-\d{2}-\d{2}$/.test(b.birth || '') ? b.birth : '',
+      enrolled: date(b.enrolled),
       category: str(b.category, 40),
       note: '',
       parent: str(b.parent, 80),
@@ -173,6 +180,15 @@ const actions = {
     const s = await redis.hget('students', str(b.id, 40));
     if (!s) throw fail(404, 'Aluno não encontrado.');
     await redis.hset('students', { [s.id]: { ...s, note: str(b.note, 80) } });
+    return { ok: true };
+  },
+
+  async set_enrolled(redis, b, req) {
+    session(req, 'admin');
+    const s = await redis.hget('students', str(b.id, 40));
+    if (!s) throw fail(404, 'Aluno não encontrado.');
+    if (b.enrolled && !date(b.enrolled)) throw fail(400, 'Data de matrícula inválida.');
+    await redis.hset('students', { [s.id]: { ...s, enrolled: date(b.enrolled) } });
     return { ok: true };
   },
 
