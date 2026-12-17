@@ -167,13 +167,14 @@ function vAdmin() {
   const R = ADM.students, pix = ADM.pix || {};
   const sn = `<div class="row" style="margin-bottom:10px"><button class="btn s ${AT === 'painel' ? '' : 'g'}" data-at="painel">Painel e alunos</button><button class="btn s ${AT === 'plan' ? '' : 'g'}" data-at="plan">Planilha</button><button class="btn s g" data-act="alogout">Sair</button></div>`;
   if (AT === 'plan') return sn + plan(R);
-  const st = R.map((s) => `<div class="card"><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')} · resp.: ${esc(s.parent || '—')} · ${brl(s.value)}</span>
+  const st = R.map((s) => `<div class="card"><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')} · resp.: ${esc(s.parent || '—')} · ${brl(s.value)} · matrícula: ${s.enrolled ? fmtD(s.enrolled) : 'não informada'}</span>
 <div style="margin:6px 0">${s.user ? `Usuário dos pais: <b>${esc(s.user)}</b>` : '<span class="mu">Sem acesso cadastrado.</span>'}</div>
 <div class="row"><input id="au${s.id}" placeholder="Usuário dos pais" value="${esc(s.user || '')}" autocapitalize="none"><input id="aw${s.id}" type="text" placeholder="Nova senha (mín. 6)" autocomplete="off"><button class="btn s g" data-acc="${s.id}">Salvar acesso</button></div>
+<span class="mu">Data de matrícula</span><div class="row"><input id="en${s.id}" type="date" aria-label="Data de matrícula" value="${esc(s.enrolled || '')}"><button class="btn s g" data-enr="${s.id}">Salvar matrícula</button></div>
 <div class="mu" style="margin-top:6px">Toque no mês para marcar como pago:</div><div class="chips">${MES.map((m, i) => { const x = status(s, i); return `<button class="chip ${x === 'ok' ? 'p' : ''}" data-fee="${s.id}|${i}" ${x === 'na' ? 'style="opacity:.45"' : ''}>${m.slice(0, 3)}</button>`; }).join('')}</div>
 <div class="row" style="margin-top:8px"><input id="n${s.id}" placeholder="Destaque (ex.: Craque do mês)" value="${esc(s.note || '')}"><button class="btn s g" data-note="${s.id}">Salvar destaque</button><button class="btn s d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar?' : 'Remover'}</button></div></div>`).join('');
   return sn + `${fin(R)}<div class="card"><h2>PIX da escolinha</h2><input id="pn" placeholder="Nome do recebedor" value="${esc(pix.name || '')}"><textarea id="pc" rows="3" placeholder="Cole aqui o código PIX copia e cola (ou a chave)">${esc(pix.code || '')}</textarea><button class="btn" data-act="pix">Salvar PIX</button></div>
-<div class="card"><h2>Novo aluno</h2><input id="sn" placeholder="Nome do aluno"><div class="row"><div><span class="mu">Nascimento</span><input id="sb" type="date"></div><input id="sc" placeholder="Categoria (ex.: Sub-9)"></div><input id="sp" placeholder="Nome do responsável"><div class="row"><input id="sv" type="number" placeholder="Mensalidade (R$)"><input id="sd" type="number" min="1" max="28" placeholder="Dia de vencimento"></div>
+<div class="card"><h2>Novo aluno</h2><input id="sn" placeholder="Nome do aluno"><div class="row"><div><span class="mu">Nascimento</span><input id="sb" type="date"></div><div><span class="mu">Data de matrícula</span><input id="se" type="date" value="${TODAY}"></div><input id="sc" placeholder="Categoria (ex.: Sub-9)"></div><input id="sp" placeholder="Nome do responsável"><div class="row"><input id="sv" type="number" placeholder="Mensalidade (R$)"><input id="sd" type="number" min="1" max="28" placeholder="Dia de vencimento"></div>
 <span class="mu">Cobrar mensalidades a partir de</span><select id="sm">${MES.map((m, i) => `<option value="${i}" ${i === now.getMonth() ? 'selected' : ''}>${m}</option>`).join('')}</select>
 <div class="row"><input id="su" placeholder="Usuário dos pais" autocapitalize="none"><input id="sw" placeholder="Senha (mín. 6)" autocomplete="off"></div><button class="btn" data-act="student">Cadastrar aluno</button></div>
 <div class="card"><h2>Novo recado</h2><input id="pt" placeholder="Título"><textarea id="px" rows="3" placeholder="Mensagem para os pais"></textarea><button class="btn" data-act="post">Publicar recado</button>${PUB.posts.map((p) => `<div class="fee"><span>${esc(p.title)}</span><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div>`).join('')}</div>
@@ -208,6 +209,7 @@ document.addEventListener('click', (e) => {
   if (d.csv) { csvDown(ADM.students); return; }
   if (d.fee) { const [id, i] = d.fee.split('|'); afterAdmin(api('toggle_fee', { id, key: key(+i) }, atok)); return; }
   if (d.note) { afterAdmin(api('set_note', { id: d.note, note: val('n' + d.note) }, atok), 'Salvo!'); return; }
+  if (d.enr) { afterAdmin(api('set_enrolled', { id: d.enr, enrolled: val('en' + d.enr) }, atok), 'Matrícula salva!'); return; }
   if (d.acc) { afterAdmin(api('set_access', { id: d.acc, user: val('au' + d.acc), pass: document.getElementById('aw' + d.acc).value }, atok), 'Acesso salvo!'); return; }
   if (d.del) {
     if (arm !== d.del) { arm = d.del; render(); return; }
@@ -241,7 +243,7 @@ document.addEventListener('click', (e) => {
   if (act === 'alogout') { logoutAdmin(); render(); }
   if (act === 'pix') afterAdmin(api('save_pix', { name: val('pn'), code: val('pc') }, atok), 'PIX salvo!');
   if (act === 'student') {
-    afterAdmin(api('add_student', { name: val('sn'), birth: val('sb'), category: val('sc'), parent: val('sp'), value: val('sv'), dueDay: val('sd'), start: val('sm'), user: val('su'), pass: document.getElementById('sw').value }, atok), 'Aluno cadastrado!')
+    afterAdmin(api('add_student', { name: val('sn'), birth: val('sb'), enrolled: val('se'), category: val('sc'), parent: val('sp'), value: val('sv'), dueDay: val('sd'), start: val('sm'), user: val('su'), pass: document.getElementById('sw').value }, atok), 'Aluno cadastrado!')
       .then((r) => { if (r) ['sn', 'sb', 'sc', 'sp', 'sv', 'sd', 'su', 'sw'].forEach((i) => { const el = document.getElementById(i); if (el) el.value = ''; }); });
   }
   if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px') }, atok), 'Recado publicado!').then((r) => { if (r) { $('#pt').value = ''; $('#px').value = ''; } });
