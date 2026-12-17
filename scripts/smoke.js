@@ -33,6 +33,9 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('save_pix', { name: 'Escolinha Gol', code: '00020126PIXTESTE' }, A);
 
   // alunos
+  const s0 = await ok('add_camp', { type: 'sorteio', title: 'Vazio' }, A);
+  await bad(400, 'draw', { id: s0.id }, A); // sem alunos
+  await ok('del_camp', { id: s0.id }, A);
   const a = await ok('add_student', { name: 'Ana', birth: '2015-12-03', category: 'Sub-9', parent: 'Maria', value: 100, dueDay: 10, start: 0, user: 'maria', pass: 'senha123' }, A);
   const b = await ok('add_student', { name: 'Bruno', category: 'Sub-11', parent: 'Joao', value: 120, dueDay: 5, start: 0, user: 'joao', pass: 'senha456' }, A);
   await bad(409, 'add_student', { name: 'Carlos', user: 'MARIA', pass: 'senha789' }, A);
@@ -197,7 +200,6 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   const camp = await ok('add_camp', { type: 'campanha', title: 'Uniformes', goal: 500 }, A);
   await ok('raise', { id: camp.id, raised: 200 }, A);
   const sor = await ok('add_camp', { type: 'sorteio', title: 'Bola', prize: 'Bola oficial' }, A);
-  await bad(400, 'draw', { id: sor.id }, A);
   // notícias
   for (const x of ['save_news', 'del_news']) { await bad(401, x, { title: 'x', text: 'y' }); await bad(401, x, { title: 'x', text: 'y' }, m.token); }
   await bad(400, 'save_news', { title: 'x', text: '' }, A);
@@ -234,18 +236,13 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.strictEqual((await getPhoto(camp.id, 'camp')).status, 404);
   await ok('del_camp', { id: ci.id }, A);
   assert.strictEqual((await getPhoto(ci.id, 'camp')).status, 404);
-  await bad(401, 'join', { camp: sor.id });
-  await ok('join', { camp: sor.id }, m.token);
-  await ok('join', { camp: sor.id }, j.token);
-  await ok('join', { camp: sor.id }, j.token); // repetir não duplica
   const p2 = await ok('public');
-  assert.strictEqual(p2.counts[sor.id], 2);
   assert.strictEqual(p2.posts.length, 2);
   assert.strictEqual(p2.campaigns.find((c) => c.id === camp.id).raised, 200);
   const w = await ok('draw', { id: sor.id }, A);
   assert.ok(['Ana Souza', 'Bruno'].includes(w.winner));
   await bad(409, 'draw', { id: sor.id }, A);
-  await bad(409, 'join', { camp: sor.id }, m.token);
+  assert.strictEqual((await campOf(sor.id)).n, 2, 'todos os alunos concorrem');
 
   // remoção
   await ok('del_student', { id: b.id }, A);
@@ -255,7 +252,7 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   assert.deepStrictEqual((await ok('admin_data', {}, A)).replies, {}, 'remover aluno apaga as respostas');
   await bad(401, 'react', { post: r2.id, v: 'like' }, j.token);
   await bad(401, 'login', { user: 'joao', pass: 'senha456' });
-  assert.strictEqual((await ok('public')).counts[sor.id], 1);
+  assert.strictEqual((await campOf(sor.id)).n, 2, 'total do sorteio realizado não muda');
 
   // limite de tentativas
   for (let i = 0; i < 15; i++) await call('login', { user: 'x', pass: 'y' }, null, '9.9.9.9');

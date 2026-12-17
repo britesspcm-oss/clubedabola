@@ -24,7 +24,7 @@ const SL = { ok: 'Pago', er: 'Não pago (vencido)', wa: 'Não pago (a vencer)' }
 
 /* ---------- estado ---------- */
 let tab = 'home', AT = 'alunos', ED = '', QS = '', CIMG = '', busy = false, FM = now.getMonth(), FF = 'er', PS = 'all';
-let PUB = { students: [], posts: [], campaigns: [], counts: {} };
+let PUB = { students: [], posts: [], campaigns: [] };
 let ME = null, ADM = null, loaded = false;
 let msg = '', arm = '', pending = false;
 let ptok = '', atok = '';
@@ -124,19 +124,18 @@ function vCamp() { return '<h2>🎁 Campanhas e sorteios</h2>' + campList(false)
 const campImg = (c) => `<img class="cimg" src="/api/photo?camp=${esc(c.id)}&v=${+c.img}" alt="${esc(c.title)}" loading="lazy">`;
 // No início: campanhas e sorteios em andamento que têm imagem
 function homeCamps() {
-  return PUB.campaigns.filter((c) => c.img && !c.winner).map((c) => `<button class="card banner" data-t="camp">${campImg(c)}<span><span class="tag t-ok">${c.type === 'sorteio' ? 'Sorteio' : 'Campanha'}</span> <b>${esc(c.title)}</b></span><span class="mu">${c.type === 'sorteio' ? 'Toque para ver e participar' : 'Toque para ver a campanha'}</span></button>`).join('');
+  return PUB.campaigns.filter((c) => c.img && !c.winner).map((c) => `<button class="card banner" data-t="camp">${campImg(c)}<span><span class="tag t-ok">${c.type === 'sorteio' ? 'Sorteio' : 'Campanha'}</span> <b>${esc(c.title)}</b></span><span class="mu">${c.type === 'sorteio' ? 'Todos os alunos participam. Toque para ver' : 'Toque para ver a campanha'}</span></button>`).join('');
 }
 
 function campList(admin) {
   const C = PUB.campaigns;
   return `${C.length ? C.map((c) => {
-    const n = PUB.counts[c.id] || 0;
-    const mine = ME && ME.joined.includes(c.id);
+    const n = c.winner ? c.n : PUB.students.length; // todos os alunos concorrem
     const pc = c.goal ? Math.min(100, Math.round((+c.raised || 0) / c.goal * 100)) : 0;
     const sorteio = c.type === 'sorteio';
     return `<div class="card">${c.img ? campImg(c) : ''}<span class="tag t-mu">${sorteio ? 'Sorteio' : 'Campanha'}</span><h3 style="margin-top:6px">${esc(c.title)}</h3><div style="white-space:pre-wrap">${esc(c.desc)}</div>
-${sorteio ? `<div class="mu" style="margin:6px 0">Prêmio: ${esc(c.prize || '—')} · ${n} participante(s)</div>${c.winner ? `<div class="tag t-ok">🏆 Ganhador: ${esc(c.winner)}</div>` : admin ? '' : (ME ? (mine ? '<div class="tag t-ok">Seu aluno já está participando ✔</div>' : `<button class="btn s" data-join="${c.id}">Participar com meu aluno</button>`) : '<div class="mu">Entre na Área dos pais para participar.</div>')}` : `<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${brl(c.raised)} de ${brl(c.goal)} (${pc}%)</div>`}
-${admin ? `<input type="file" accept="image/*" data-cfile="${c.id}" hidden><div class="acts wrap"><button class="btn s g" data-cpick="${c.id}">${c.img ? 'Trocar imagem' : 'Colocar imagem'}</button>${c.img ? `<button class="btn s d" data-cnoimg="${c.id}">${arm === 'ci' + c.id ? 'Confirmar?' : 'Remover imagem'}</button>` : ''}</div><div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">Sortear agora</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
+${sorteio ? `<div class="mu" style="margin:6px 0">Prêmio: ${esc(c.prize || '—')}${n ? ` · ${n} ${n === 1 ? 'aluno participando' : 'alunos participando'}` : ''}</div>${c.winner ? `<div class="tag t-ok">🏆 Ganhador: ${esc(c.winner)}</div>` : ME && !admin ? '<div class="tag t-ok">Seu aluno já está participando ✔</div>' : '<div class="mu">Todos os alunos já estão inscritos. Aguardando o sorteio.</div>'}` : `<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${brl(c.raised)} de ${brl(c.goal)} (${pc}%)</div>`}
+${admin ? `<input type="file" accept="image/*" data-cfile="${c.id}" hidden><div class="acts wrap"><button class="btn s g" data-cpick="${c.id}">${c.img ? 'Trocar imagem' : 'Colocar imagem'}</button>${c.img ? `<button class="btn s d" data-cnoimg="${c.id}">${arm === 'ci' + c.id ? 'Confirmar?' : 'Remover imagem'}</button>` : ''}</div><div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">${arm === 'draw' + c.id ? 'Confirmar sorteio?' : 'Sortear agora'}</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
   }).join('') : '<div class="empty">Nenhuma campanha ativa.</div>'}`;
 }
 
@@ -404,15 +403,19 @@ document.addEventListener('click', (e) => {
   if (d.react) { const [post, v] = d.react.split('|'); interact('react', { post, v: mine().react[post] === v ? '' : v }); return; }
   if (d.rsvp) { const [post, v] = d.rsvp.split('|'); interact('rsvp', { post, v: mine().going[post] === v ? '' : v }); return; }
   if (d.cheer) { interact('cheer', { id: d.cheer, v: mine().cheers.includes(d.cheer) ? 0 : 1 }); return; }
-  if (d.join) { run(api('join', { camp: d.join }, ptok), 'Inscrição feita!').then(() => Promise.all([loadMe(), loadPublic()])); return; }
-  if (d.draw) { afterAdmin(api('draw', { id: d.draw }, atok), 'Sorteio realizado!'); return; }
+  if (d.draw) {
+    if (arm !== 'draw' + d.draw) { arm = 'draw' + d.draw; render(); return; } // o ganhador não pode ser trocado depois
+    arm = '';
+    afterAdmin(api('draw', { id: d.draw }, atok), 'Sorteio realizado!');
+    return;
+  }
   if (d.raise) { afterAdmin(api('raise', { id: d.raise, raised: val('r' + d.raise) }, atok), 'Atualizado!').then((r) => { if (r) clear('r' + d.raise); }); return; }
   const act = d.act;
   if (!act) return;
   if (act === 'login') {
     run(api('login', { user: val('lu'), pass: document.getElementById('lp').value })).then((r) => {
       if (!r) return;
-      ptok = r.token; ME = { student: r.student, pix: r.pix, joined: r.joined, snack: r.snack, mine: r.mine };
+      ptok = r.token; ME = { student: r.student, pix: r.pix, snack: r.snack, mine: r.mine };
       try { localStorage.setItem('ptok', ptok); } catch (x) {}
       render();
     });

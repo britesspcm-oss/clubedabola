@@ -109,16 +109,13 @@ async function dropReplies(redis, test) {
 }
 
 async function publicData(redis) {
-  const [students, posts, camps, entries, inter, news] = await Promise.all([
+  const [students, posts, camps, inter, news] = await Promise.all([
     allStudents(redis),
     redis.hgetall('posts'),
     redis.hgetall('campaigns'),
-    redis.hgetall('entries'),
     redis.hgetall('inter'),
     redis.hgetall('news'),
   ]);
-  const counts = {};
-  for (const e of list(entries)) counts[e.camp] = (counts[e.camp] || 0) + 1;
   // visitantes recebem só os totais, nunca quem reagiu ou confirmou
   const react = {}, going = {}, cheers = {}, month = monthNow();
   for (const { p, v } of interRows(inter)) {
@@ -134,7 +131,7 @@ async function publicData(redis) {
     cheers,
     posts: list(posts).map((x) => ({ ...x, react: react[x.id] || {}, going: going[x.id] || { yes: 0, no: 0 }, replies: replies[x.id] || [] })).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
     campaigns: list(camps).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
-    counts,
+    counts: {}, // só para páginas antigas ainda abertas
   };
 }
 
@@ -142,7 +139,6 @@ async function parentData(redis, sid) {
   const s = await redis.hget('students', sid);
   if (!s) throw fail(401, 'Aluno não encontrado.');
   const pix = (await redis.hget('config', 'pix')) || {};
-  const entries = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => e.camp);
   const mine = { react: {}, going: {}, cheers: [] }, month = monthNow();
   for (const { p, v } of interRows(await redis.hgetall('inter'))) {
     if (p[p.length - 1] !== sid) continue;
@@ -152,7 +148,7 @@ async function parentData(redis, sid) {
   }
   const names = Object.fromEntries((await allStudents(redis)).map((x) => [x.id, x.name]));
   mine.replies = await repliesFor(redis, names, sid);
-  return { student: priv(s), pix, joined: entries, snack: await snackAccount(redis, sid), mine };
+  return { student: priv(s), pix, joined: [], snack: await snackAccount(redis, sid), mine };
 }
 
 async function adminData(redis) {
@@ -251,15 +247,6 @@ const actions = {
   async me(redis, b, req) {
     const p = session(req, 'parent');
     return parentData(redis, p.sid);
-  },
-
-  async join(redis, b, req) {
-    const p = session(req, 'parent');
-    const c = await redis.hget('campaigns', str(b.camp, 40));
-    if (!c || c.type !== 'sorteio') throw fail(404, 'Sorteio não encontrado.');
-    if (c.winner) throw fail(409, 'Este sorteio já foi realizado.');
-    await redis.hset('entries', { [`${c.id}_${p.sid}`]: { camp: c.id, kid: p.sid, at: Date.now() } });
-    return { ok: true };
   },
 
   // valor vazio = desfazer
@@ -570,12 +557,11 @@ const actions = {
     const c = await redis.hget('campaigns', str(b.id, 40));
     if (!c || c.type !== 'sorteio') throw fail(404, 'Sorteio não encontrado.');
     if (c.winner) throw fail(409, 'Este sorteio já foi realizado.');
-    const kids = list(await redis.hgetall('entries')).filter((e) => e.camp === c.id);
-    if (!kids.length) throw fail(400, 'Ainda não há participantes.');
-    const pick = kids[crypto.randomInt(kids.length)];
-    const s = await redis.hget('students', pick.kid);
-    const winner = s ? s.name : 'Participante';
-    await redis.hset('campaigns', { [c.id]: { ...c, winner } });
+    // todos os alunos cadastrados no momento do sorteio concorrem, sem inscrição
+    const kids = await allStudents(redis);
+    if (!kids.length) throw fail(400, 'Cadastre os alunos antes de sortear.');
+    const winner = kids[crypto.randomInt(kids.length)].name;
+    await redis.hset('campaigns', { [c.id]: { ...c, winner, n: kids.length } });
     return { winner };
   },
 
