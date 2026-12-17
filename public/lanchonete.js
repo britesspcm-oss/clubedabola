@@ -39,7 +39,7 @@ function accountsView(R) {
   const owe = {};
   for (const x of SN.open) owe[x.sid] = (owe[x.sid] || 0) + x.total;
   const L = [...R].sort((a, b) => (owe[b.id] ? 1 : 0) - (owe[a.id] ? 1 : 0) || a.name.localeCompare(b.name, 'pt-BR'));
-  return `<div class="card"><div class="mu">Total a receber da lanchonete</div><b style="font-size:1.4rem;color:var(--er)">${cents(sumOf(SN.open))}</b></div>
+  return `<div class="card"><div class="mu">Total a receber do BAR</div><b style="font-size:1.4rem;color:var(--er)">${cents(sumOf(SN.open))}</b></div>
 ${R.length ? `<div class="find"><input id="q" type="search" aria-label="Pesquisar aluno por nome" placeholder="Pesquisar por nome" autocomplete="off" value="${esc(QS)}"><div class="total" id="qt" aria-live="polite"></div></div><div class="empty" id="q0" hidden>Nenhum aluno encontrado com esse nome.</div>` : '<div class="empty">Cadastre um aluno primeiro, na tela Alunos.</div>'}
 ${L.map((s) => `<div class="card" data-nome="${esc(plain(s.name))}"><div class="head" style="margin:0"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span><br><span class="tag ${owe[s.id] ? 't-er' : 't-ok'}">${owe[s.id] ? 'Deve ' + cents(owe[s.id]) : 'Sem débito'}</span></span><button class="btn s g" data-sn="open" data-id="${s.id}">Abrir conta</button></div></div>`).join('')}`;
 }
@@ -76,7 +76,7 @@ function reportView(s) {
   return `<div class="card noprint"><div class="head"><h2>Relatório da conta</h2><button class="btn s g" data-sn="closerep">Voltar</button></div>
 <div class="row">${fld('Mostrar', `<select data-rep="st">${[['open', 'Em aberto'], ['paid', 'Pagos'], ['all', 'Todos']].map(([k, l]) => `<option value="${k}" ${REP.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}${fld('De', `<input type="date" data-rep="from" value="${REP.from}">`)}${fld('Até', `<input type="date" data-rep="to" value="${REP.to}">`)}</div>
 <div class="acts wrap"><button class="btn" data-sn="print">Imprimir</button><button class="btn g" data-sn="pdf">Baixar PDF</button><button class="btn wa" data-sn="share">Enviar PDF no WhatsApp</button></div></div>
-<div class="card rep" id="rep"><h2>Escolinha de Futebol · Conta da lanchonete</h2><div>Aluno: <b>${esc(s.name)}</b></div>${s.parent ? `<div>Responsável: ${esc(s.parent)}</div>` : ''}<div class="mu">Período: ${r.period} · ${r.kind} · emitido em ${fmtD(TODAY)}</div>
+<div class="card rep" id="rep"><h2>Escolinha de Futebol · Conta do BAR</h2><div>Aluno: <b>${esc(s.name)}</b></div>${s.parent ? `<div>Responsável: ${esc(s.parent)}</div>` : ''}<div class="mu">Período: ${r.period} · ${r.kind} · emitido em ${fmtD(TODAY)}</div>
 <table class="tb" style="margin:10px 0"><thead><tr><th>Data</th><th>Produto</th><th class="n">Qtd.</th><th class="n">Unitário</th><th class="n">Total</th><th>Situação</th></tr></thead><tbody>${r.all.map((x) => `<tr><td>${fmtD(x.date)}</td><td>${esc(x.name)}</td><td class="n">${x.qty}</td><td class="n">${cents(x.price)}</td><td class="n">${cents(x.total)}</td><td>${sit(x)}</td></tr>`).join('') || '<tr><td colspan="6">Nenhum item neste período.</td></tr>'}</tbody></table>
 <div>Total: <b>${cents(r.total)}</b></div><div>Pago: <b>${cents(r.paid)}</b></div><div>Em aberto: <b>${cents(r.open)}</b></div></div>`;
 }
@@ -99,7 +99,7 @@ function makePdf(s, r = reportData()) {
   const page = () => { ops = []; pages.push(ops); y = 790; };
   page();
   text(45, 'Escolinha de Futebol', 16, true); y -= 20;
-  text(45, 'Conta da lanchonete', 12); y -= 26;
+  text(45, 'Conta do BAR', 12); y -= 26;
   text(45, 'Aluno: ' + s.name, 11, true, false, 500); y -= 16;
   if (s.parent) { text(45, 'Responsável: ' + s.parent, 10, false, false, 500); y -= 16; }
   text(45, `Período: ${r.period} - ${r.kind}`); y -= 16;
@@ -125,7 +125,7 @@ function makePdf(s, r = reportData()) {
   const pos = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
   const xref = out.length;
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${pos.map((p) => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  const name = 'lanchonete-' + (plain(s.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'aluno') + '-' + TODAY + '.pdf';
+  const name = 'bar-' + (plain(s.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'aluno') + '-' + TODAY + '.pdf';
   return new File([Uint8Array.from(out, (c) => c.charCodeAt(0))], name, { type: 'application/pdf' });
 }
 function savePdf(file) {
@@ -138,10 +138,10 @@ function savePdf(file) {
 async function sharePdf(s) {
   const file = makePdf(s), r = reportData();
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Conta da lanchonete' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Conta do BAR' }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   savePdf(file);
-  const txt = `Olá! Segue a conta da lanchonete de ${s.name}. Em aberto: ${cents(r.open)}.`;
+  const txt = `Olá! Segue a conta do BAR de ${s.name}. Em aberto: ${cents(r.open)}.`;
   if (s.phone) window.open(`https://wa.me/55${s.phone}?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
   toast(s.phone ? 'PDF baixado. Anexe na conversa.' : 'PDF baixado. Aluno sem telefone cadastrado.');
 }
@@ -152,7 +152,7 @@ function parentSnack() {
   if (!acc) return '';
   const open = [...acc.open].sort(byDate).reverse(), paid = [...acc.paid].sort((a, b) => b.paidAt.localeCompare(a.paidAt) || b.ts - a.ts);
   const line = (x) => `<div class="fee"><span><b>${x.qty}x ${esc(x.name)}</b><br><span class="mu">${fmtD(x.date)} · ${cents(x.price)} cada${x.paidAt ? ' · pago em ' + fmtD(x.paidAt) : ''}</span></span><b>${cents(x.total)}</b></div>`;
-  return `<div class="card"><h2>🥪 Extrato da lanchonete</h2><div>Em aberto: <b style="color:var(${open.length ? '--er' : '--pr'})">${cents(sumOf(open))}</b></div>
+  return `<div class="card"><h2>🧾 Extrato do BAR</h2><div>Em aberto: <b style="color:var(${open.length ? '--er' : '--pr'})">${cents(sumOf(open))}</b></div>
 <h3 style="margin-top:12px">Itens em aberto</h3>${open.map(line).join('') || '<div class="empty">Nada em aberto. 🎉</div>'}
 <h3 style="margin-top:12px">Itens pagos</h3>${paid.slice(0, 20).map(line).join('') || '<div class="empty">Nenhum item pago ainda.</div>'}${paid.length > 20 ? '<div class="mu">Mostrando os 20 mais recentes. O PDF traz todos.</div>' : ''}
 ${open.length || paid.length ? '<button class="btn g" style="margin-top:10px" data-sn="mypdf">Baixar extrato em PDF</button>' : ''}</div>`;

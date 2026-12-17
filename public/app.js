@@ -184,7 +184,7 @@ ${n ? `<div class="row">${fld('Usuário dos pais', '<input id="su" autocapitaliz
 ${n ? '<div class="mu" style="text-align:center">Depois de cadastrar, clique em Editar para colocar a foto.</div>' : `<div class="card" style="text-align:center"><h2>Foto do aluno</h2>${avatar(s)}<div class="mu" style="margin-bottom:8px">A foto aparece no mural de alunos, que é público. Use só com autorização do responsável.</div><input type="file" accept="image/*" data-file="${s.id}" hidden><button class="btn g" data-pick="1">${s.photo ? 'Trocar foto' : 'Escolher foto'}</button> ${s.photo ? `<button class="btn d" data-nophoto="${s.id}">${arm === 'photo' ? 'Confirmar?' : 'Remover foto'}</button>` : ''}</div>
 <div class="card"><h2>Acesso dos pais</h2><div class="mu">Para trocar o usuário ou a senha, preencha os dois campos.</div><div class="row">${fld('Usuário', `<input id="au${s.id}" value="${v(s.user)}" autocapitalize="none" autocomplete="off">`)}${fld('Nova senha (mín. 6)', `<input id="aw${s.id}" autocomplete="off">`)}</div><button class="btn g" data-acc="${s.id}">Salvar acesso</button></div>
 <div class="card"><h2>Destaque no mural</h2><input id="n${s.id}" maxlength="80" aria-label="Destaque" placeholder="Ex.: Craque do mês" value="${v(s.note)}"><button class="btn g" data-note="${s.id}">Salvar destaque</button></div>
-<div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades, a foto, a conta da lanchonete (mesmo com valor em aberto) e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
+<div class="card"><h2>Remover aluno</h2><div class="mu" style="margin-bottom:8px">Apaga o cadastro, as mensalidades, a foto, a conta do BAR (mesmo com valor em aberto) e o acesso dos pais. Não dá para desfazer.</div><button class="btn d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar remoção?' : 'Remover aluno'}</button></div>`}`;
 }
 
 // Pesquisa sem diferenciar maiúsculas nem acentos
@@ -228,7 +228,7 @@ function admPix(pix) {
 function vAdmin() {
   if (!atok || !ADM) return gate();
   const R = ADM.students;
-  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['camp', 'Campanhas'], ['lanche', 'Lanchonete'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
+  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['camp', 'Campanhas'], ['lanche', 'BAR'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
   const body = { alunos: () => admStudents(R), recados: admPosts, camp: admCamps, lanche: () => admSnack(R), fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
   return `<div class="sub">${T.map(([k, l]) => `<button class="btn s ${AT === k ? '' : 'g'}" data-at="${k}">${l}</button>`).join('')}<button class="btn s d" data-act="alogout">Sair</button></div>${body}`;
 }
