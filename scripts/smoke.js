@@ -198,6 +198,25 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('raise', { id: camp.id, raised: 200 }, A);
   const sor = await ok('add_camp', { type: 'sorteio', title: 'Bola', prize: 'Bola oficial' }, A);
   await bad(400, 'draw', { id: sor.id }, A);
+  // notícias
+  for (const x of ['save_news', 'del_news']) { await bad(401, x, { title: 'x', text: 'y' }); await bad(401, x, { title: 'x', text: 'y' }, m.token); }
+  await bad(400, 'save_news', { title: 'x', text: '' }, A);
+  await bad(400, 'save_news', { title: 'x', text: 'y', img: 'PHN2Zz4=' }, A);
+  const n1 = await ok('save_news', { title: 'Campeões!', text: 'palavra '.repeat(100), img: jpg }, A);
+  const n2 = await ok('save_news', { title: 'Curta', text: 'Texto curto' }, A);
+  const nl = (await ok('public')).news, nf = (i) => nl.find((x) => x.id === i);
+  assert.ok(nf(n1.id).lead.length <= 181 && nf(n1.id).lead.endsWith('…') && nf(n2.id).lead === 'Texto curto' && !('text' in nl[0]));
+  assert.ok((await ok('news_item', { id: n1.id })).text.length > 700);
+  await ok('save_news', { id: n1.id, title: 'Campeões 2', text: 'novo' }, A);
+  const n1b = await ok('news_item', { id: n1.id });
+  assert.ok(n1b.title === 'Campeões 2' && n1b.img && n1b.ts === nf(n1.id).ts, 'editar mantém imagem e data');
+  assert.strictEqual((await getPhoto(n1.id, 'news')).status, 200);
+  await ok('save_news', { id: n1.id, title: 'a', text: 'b', img: '' }, A);
+  assert.strictEqual((await getPhoto(n1.id, 'news')).status, 404);
+  await ok('del_news', { id: n1.id }, A);
+  await bad(404, 'news_item', { id: n1.id });
+  await bad(404, 'save_news', { id: n1.id, title: 'a', text: 'b' }, A);
+
   // imagem da campanha
   const campOf = async (i) => (await ok('public')).campaigns.find((x) => x.id === i);
   await bad(400, 'add_camp', { title: 'x', img: 'PHN2Zz4=' }, A);

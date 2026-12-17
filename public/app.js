@@ -69,7 +69,7 @@ async function loadAdmin() {
   render();
 }
 function logoutParent() { ptok = ''; ME = null; try { localStorage.removeItem('ptok'); } catch (e) {} }
-function logoutAdmin() { atok = ''; ADM = null; resetSnack(); try { sessionStorage.removeItem('atok'); } catch (e) {} }
+function logoutAdmin() { atok = ''; ADM = null; resetSnack(); resetNews(); try { sessionStorage.removeItem('atok'); } catch (e) {} }
 const reloadAll = () => Promise.all([loadPublic(), loadAdmin(), loadMe()]);
 
 /* ---------- telas ---------- */
@@ -105,9 +105,10 @@ async function interact(action, data) {
 }
 
 function vHome() {
+  if (NV) return newsArticle();
   const bd = PUB.students.filter((s) => s.birth && +s.birth.slice(5, 7) === now.getMonth() + 1).sort((a, b) => a.birth.slice(8) - b.birth.slice(8));
   const posts = PUB.posts;
-  return `${homeCamps()}<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span class="acts">${s.birth.slice(8)}/${s.birth.slice(5, 7)} ${pill(mine().cheers.includes(s.id), `data-cheer="${s.id}" aria-label="Dar parabéns para ${esc(s.name)}"`, '🎉 Parabéns', (PUB.cheers || {})[s.id])}</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
+  return `${homeCamps()}${homeNews()}<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span class="acts">${s.birth.slice(8)}/${s.birth.slice(5, 7)} ${pill(mine().cheers.includes(s.id), `data-cheer="${s.id}" aria-label="Dar parabéns para ${esc(s.name)}"`, '🎉 Parabéns', (PUB.cheers || {})[s.id])}</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
 ${bd.length || posts.length ? joinHint() : ''}<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div>${postActions(p)}${talk(p, false)}</div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
 }
 
@@ -266,8 +267,8 @@ function admPix(pix) {
 function vAdmin() {
   if (!atok || !ADM) return gate();
   const R = ADM.students;
-  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['camp', 'Campanhas'], ['lanche', 'BAR'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
-  const body = { alunos: () => admStudents(R), recados: admPosts, camp: admCamps, lanche: () => admSnack(R), fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
+  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['news', 'Notícias'], ['camp', 'Campanhas'], ['lanche', 'BAR'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
+  const body = { alunos: () => admStudents(R), recados: admPosts, news: admNews, camp: admCamps, lanche: () => admSnack(R), fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
   return `<div class="sub">${T.map(([k, l]) => `<button class="btn s ${AT === k ? '' : 'g'}" data-at="${k}">${l}</button>`).join('')}<button class="btn s d" data-act="alogout">Sair</button></div>${body}`;
 }
 
@@ -279,7 +280,7 @@ function render() {
   tabs();
   if (!loaded) { $('#app').innerHTML = '<div class="empty">Carregando…</div>'; return; }
   // Guarda o que foi digitado e ainda não foi salvo, para um aviso na tela não apagar o formulário
-  const scr = [tab, AT, ED, !!ME, !!ADM, snackScreen()].join('|');
+  const scr = [tab, AT, ED, !!ME, !!ADM, snackScreen(), NE, NV && NV.id].join('|');
   const keep = {};
   if (scr === lastScr) {
     document.querySelectorAll('#app input[id],#app textarea[id],#app select[id]').forEach((el) => {
@@ -350,9 +351,10 @@ document.addEventListener('click', (e) => {
   const d = b.dataset;
   const ae = document.activeElement;
   if (ae && ae !== document.body && ae !== b && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { pending = true; setTimeout(() => ae.blur(), 0); }
-  if (d.t) { tab = d.t; arm = ''; ED = ''; QS = ''; if (tab === 'home') { loadPublic(); loadMe(); } if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
+  if (d.t) { tab = d.t; arm = ''; ED = ''; QS = ''; NV = null; if (tab === 'home') { loadPublic(); loadMe(); } if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
   if (d.at) { AT = d.at; ED = ''; QS = ''; arm = ''; if (AT === 'lanche') openSnack(); render(); return; }
   if (d.sn) { snackClick(d); return; }
+  if (d.nw) { newsClick(d); return; }
   if (d.ed !== undefined) { ED = d.ed; arm = ''; render(); window.scrollTo(0, 0); return; }
   if (d.copy) { copy(ME.pix.code); return; }
   if (d.csv) { csvDown(ADM.students); return; }
@@ -378,7 +380,8 @@ document.addEventListener('click', (e) => {
     if (arm !== d.del) { arm = d.del; render(); return; }
     arm = '';
     const [kind, id] = d.del.split('|');
-    const act = { student: 'del_student', post: 'del_post', camp: 'del_camp' }[kind];
+    const act = { student: 'del_student', post: 'del_post', camp: 'del_camp', news: 'del_news' }[kind];
+    if (kind === 'news' && NE === id) resetNews();
     afterAdmin(api(act, { id }, atok), 'Removido!').then((r) => { if (r && ED === id) { ED = ''; render(); } });
     return;
   }
@@ -442,6 +445,7 @@ document.addEventListener('keydown', (e) => { // Enter envia a resposta
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { QS = e.target.value; filterStudents(); } });
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.nfile) { newsFile(e.target); return; }
   if (e.target.dataset.cfile) {
     const id = e.target.dataset.cfile, file = e.target.files[0];
     e.target.value = '';

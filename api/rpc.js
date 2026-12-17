@@ -109,12 +109,13 @@ async function dropReplies(redis, test) {
 }
 
 async function publicData(redis) {
-  const [students, posts, camps, entries, inter] = await Promise.all([
+  const [students, posts, camps, entries, inter, news] = await Promise.all([
     allStudents(redis),
     redis.hgetall('posts'),
     redis.hgetall('campaigns'),
     redis.hgetall('entries'),
     redis.hgetall('inter'),
+    redis.hgetall('news'),
   ]);
   const counts = {};
   for (const e of list(entries)) counts[e.camp] = (counts[e.camp] || 0) + 1;
@@ -128,6 +129,8 @@ async function publicData(redis) {
   const replies = await repliesFor(redis, Object.fromEntries(students.map((s) => [s.id, s.name])));
   return {
     students: students.map(pub),
+    // na lista vai só o começo do texto; a matéria completa vem por news_item
+    news: list(news).sort((a, b) => b.ts - a.ts).map((x) => ({ id: x.id, title: x.title, img: x.img, ts: x.ts, lead: x.text.length > 180 ? x.text.slice(0, 180).replace(/\s+\S*$/, '') + '…' : x.text })),
     cheers,
     posts: list(posts).map((x) => ({ ...x, react: react[x.id] || {}, going: going[x.id] || { yes: 0, no: 0 }, replies: replies[x.id] || [] })).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
     campaigns: list(camps).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
@@ -153,7 +156,7 @@ async function parentData(redis, sid) {
 }
 
 async function adminData(redis) {
-  const [students, pix, inter] = await Promise.all([allStudents(redis), redis.hget('config', 'pix'), redis.hgetall('inter')]);
+  const [students, pix, inter, news] = await Promise.all([allStudents(redis), redis.hget('config', 'pix'), redis.hgetall('inter'), redis.hgetall('news')]);
   const names = Object.fromEntries(students.map((s) => [s.id, s.name]));
   const going = {}; // recado -> quem vai e quem não vai
   for (const { p, v } of interRows(inter)) {
@@ -161,7 +164,7 @@ async function adminData(redis) {
     (going[p[1]] = going[p[1]] || { yes: [], no: [] })[v].push(names[p[2]]);
   }
   for (const g of Object.values(going)) { g.yes.sort((a, b) => a.localeCompare(b, 'pt-BR')); g.no.sort((a, b) => a.localeCompare(b, 'pt-BR')); }
-  return { students: students.map(priv), pix: pix || {}, going, replies: await repliesFor(redis, names) };
+  return { students: students.map(priv), pix: pix || {}, going, replies: await repliesFor(redis, names), news: list(news).sort((a, b) => b.ts - a.ts) };
 }
 
 async function usernameTaken(redis, user, exceptSid) {
@@ -200,6 +203,39 @@ const actions = {
   // ---------- público ----------
   async public(redis) {
     return publicData(redis);
+  },
+
+  async news_item(redis, b) {
+    const x = await redis.hget('news', str(b.id, 40));
+    if (!x) throw fail(404, 'Esta notícia não está mais disponível.');
+    return x;
+  },
+
+  // img: ausente = manter, vazio = remover, base64 = trocar
+  async save_news(redis, b, req) {
+    session(req, 'admin');
+    const title = str(b.title, 160), text = str(b.text, 15000);
+    if (!title) throw fail(400, 'Informe o título.');
+    if (!text) throw fail(400, 'Escreva o texto da notícia.');
+    const old = b.id ? await redis.hget('news', str(b.id, 40)) : null;
+    if (b.id && !old) throw fail(404, 'Notícia não encontrada.');
+    const x = { ...(old || { id: id(), ts: Date.now(), img: 0 }), title, text };
+    if (b.img) {
+      await redis.hset('news_img', { [x.id]: jpeg(b.img, CAMP_IMG_MAX) });
+      x.img = Date.now();
+    } else if (b.img === '') {
+      await redis.hdel('news_img', x.id);
+      x.img = 0;
+    }
+    await redis.hset('news', { [x.id]: x });
+    return { id: x.id };
+  },
+
+  async del_news(redis, b, req) {
+    session(req, 'admin');
+    await redis.hdel('news', str(b.id, 40));
+    await redis.hdel('news_img', str(b.id, 40));
+    return { ok: true };
   },
 
   async login(redis, b, req) {
