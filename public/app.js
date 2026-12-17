@@ -23,7 +23,7 @@ const TAG = { ok: ['Paga', 't-ok'], er: ['Em atraso', 't-er'], wa: ['A vencer', 
 const SL = { ok: 'Pago', er: 'Não pago (vencido)', wa: 'Não pago (a vencer)' };
 
 /* ---------- estado ---------- */
-let tab = 'home', AT = 'alunos', ED = '', QS = '', busy = false, FM = now.getMonth(), FF = 'er', PS = 'all';
+let tab = 'home', AT = 'alunos', ED = '', QS = '', CIMG = '', busy = false, FM = now.getMonth(), FF = 'er', PS = 'all';
 let PUB = { students: [], posts: [], campaigns: [], counts: {} };
 let ME = null, ADM = null, loaded = false;
 let msg = '', arm = '', pending = false;
@@ -107,7 +107,7 @@ async function interact(action, data) {
 function vHome() {
   const bd = PUB.students.filter((s) => s.birth && +s.birth.slice(5, 7) === now.getMonth() + 1).sort((a, b) => a.birth.slice(8) - b.birth.slice(8));
   const posts = PUB.posts;
-  return `<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span class="acts">${s.birth.slice(8)}/${s.birth.slice(5, 7)} ${pill(mine().cheers.includes(s.id), `data-cheer="${s.id}" aria-label="Dar parabéns para ${esc(s.name)}"`, '🎉 Parabéns', (PUB.cheers || {})[s.id])}</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
+  return `${homeCamps()}<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span class="acts">${s.birth.slice(8)}/${s.birth.slice(5, 7)} ${pill(mine().cheers.includes(s.id), `data-cheer="${s.id}" aria-label="Dar parabéns para ${esc(s.name)}"`, '🎉 Parabéns', (PUB.cheers || {})[s.id])}</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
 ${bd.length || posts.length ? joinHint() : ''}<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div>${postActions(p)}${talk(p, false)}</div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
 }
 
@@ -120,6 +120,12 @@ function vAlunos() {
 
 function vCamp() { return '<h2>🎁 Campanhas e sorteios</h2>' + campList(false); }
 
+const campImg = (c) => `<img class="cimg" src="/api/photo?camp=${esc(c.id)}&v=${+c.img}" alt="${esc(c.title)}" loading="lazy">`;
+// No início: campanhas e sorteios em andamento que têm imagem
+function homeCamps() {
+  return PUB.campaigns.filter((c) => c.img && !c.winner).map((c) => `<button class="card banner" data-t="camp">${campImg(c)}<span><span class="tag t-ok">${c.type === 'sorteio' ? 'Sorteio' : 'Campanha'}</span> <b>${esc(c.title)}</b></span><span class="mu">${c.type === 'sorteio' ? 'Toque para ver e participar' : 'Toque para ver a campanha'}</span></button>`).join('');
+}
+
 function campList(admin) {
   const C = PUB.campaigns;
   return `${C.length ? C.map((c) => {
@@ -127,9 +133,9 @@ function campList(admin) {
     const mine = ME && ME.joined.includes(c.id);
     const pc = c.goal ? Math.min(100, Math.round((+c.raised || 0) / c.goal * 100)) : 0;
     const sorteio = c.type === 'sorteio';
-    return `<div class="card"><span class="tag t-mu">${sorteio ? 'Sorteio' : 'Campanha'}</span><h3 style="margin-top:6px">${esc(c.title)}</h3><div style="white-space:pre-wrap">${esc(c.desc)}</div>
+    return `<div class="card">${c.img ? campImg(c) : ''}<span class="tag t-mu">${sorteio ? 'Sorteio' : 'Campanha'}</span><h3 style="margin-top:6px">${esc(c.title)}</h3><div style="white-space:pre-wrap">${esc(c.desc)}</div>
 ${sorteio ? `<div class="mu" style="margin:6px 0">Prêmio: ${esc(c.prize || '—')} · ${n} participante(s)</div>${c.winner ? `<div class="tag t-ok">🏆 Ganhador: ${esc(c.winner)}</div>` : admin ? '' : (ME ? (mine ? '<div class="tag t-ok">Seu aluno já está participando ✔</div>' : `<button class="btn s" data-join="${c.id}">Participar com meu aluno</button>`) : '<div class="mu">Entre na Área dos pais para participar.</div>')}` : `<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${brl(c.raised)} de ${brl(c.goal)} (${pc}%)</div>`}
-${admin ? `<div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">Sortear agora</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
+${admin ? `<input type="file" accept="image/*" data-cfile="${c.id}" hidden><div class="acts wrap"><button class="btn s g" data-cpick="${c.id}">${c.img ? 'Trocar imagem' : 'Colocar imagem'}</button>${c.img ? `<button class="btn s d" data-cnoimg="${c.id}">${arm === 'ci' + c.id ? 'Confirmar?' : 'Remover imagem'}</button>` : ''}</div><div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">Sortear agora</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
   }).join('') : '<div class="empty">Nenhuma campanha ativa.</div>'}`;
 }
 
@@ -249,7 +255,7 @@ function admPosts() {
 }
 
 function admCamps() {
-  return `<div class="card"><h2>Nova campanha ou sorteio</h2><select id="ct" aria-label="Tipo"><option value="campanha">Campanha (meta em R$)</option><option value="sorteio">Sorteio</option></select><input id="cn" maxlength="120" placeholder="Título"><textarea id="cd" rows="2" placeholder="Descrição"></textarea><div class="row"><input id="cg" type="number" placeholder="Meta em R$ (campanha)"><input id="cp" placeholder="Prêmio (sorteio)"></div><button class="btn" data-act="camp">Criar</button></div>
+  return `<div class="card"><h2>Nova campanha ou sorteio</h2><select id="ct" aria-label="Tipo"><option value="campanha">Campanha (meta em R$)</option><option value="sorteio">Sorteio</option></select><input id="cn" maxlength="120" placeholder="Título"><textarea id="cd" rows="2" placeholder="Descrição"></textarea><div class="row"><input id="cg" type="number" placeholder="Meta em R$ (campanha)"><input id="cp" placeholder="Prêmio (sorteio)"></div><input type="file" accept="image/*" data-cfile="new" hidden>${CIMG ? `<img class="cimg" src="data:image/jpeg;base64,${CIMG}" alt="Imagem escolhida">` : ''}<div class="acts wrap" style="margin:4px 0 2px"><button class="btn g" data-cpick="new">${CIMG ? 'Trocar imagem' : 'Escolher imagem'}</button>${CIMG ? '<button class="btn d" data-cnoimg="new">Tirar imagem</button>' : ''}</div><div class="mu" style="margin-bottom:10px">Com imagem, ela também aparece na tela Início.</div><button class="btn" data-act="camp">Criar</button></div>
 <h2>Campanhas e sorteios criados</h2>${campList(true)}`;
 }
 
@@ -311,6 +317,30 @@ async function shrinkPhoto(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+// Mantém a proporção e reduz até caber no limite do servidor
+async function shrinkImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    for (const [side, q] of [[1200, 0.82], [1200, 0.65], [1000, 0.6], [800, 0.6], [600, 0.5]]) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(img, 0, 0, c.width, c.height);
+      const out = c.toDataURL('image/jpeg', q).split(',')[1];
+      if (out.length <= 440000) return out;
+    }
+    throw new Error('grande');
+  } catch (e) {
+    throw new Error('Não foi possível usar essa imagem. Tente um arquivo JPG ou PNG.');
+  } finally { URL.revokeObjectURL(url); }
+}
+
 /* ---------- ações ---------- */
 async function afterAdmin(p, ok) { const r = await run(p, ok); await Promise.all([loadAdmin(), loadPublic()]); return r; }
 
@@ -327,6 +357,14 @@ document.addEventListener('click', (e) => {
   if (d.copy) { copy(ME.pix.code); return; }
   if (d.csv) { csvDown(ADM.students); return; }
   if (d.fee) { const [id, i] = d.fee.split('|'); afterAdmin(api('toggle_fee', { id, key: key(+i) }, atok)); return; }
+  if (d.cpick) { document.querySelector(`[data-cfile="${d.cpick}"]`).click(); return; }
+  if (d.cnoimg) {
+    if (d.cnoimg === 'new') { CIMG = ''; render(); return; }
+    if (arm !== 'ci' + d.cnoimg) { arm = 'ci' + d.cnoimg; render(); return; }
+    arm = '';
+    afterAdmin(api('set_camp_img', { id: d.cnoimg, img: '' }, atok), 'Imagem removida!');
+    return;
+  }
   if (d.pick) { document.querySelector('[data-file]').click(); return; }
   if (d.nophoto) {
     if (arm !== 'photo') { arm = 'photo'; render(); return; }
@@ -395,7 +433,7 @@ document.addEventListener('click', (e) => {
     afterAdmin(p, novo ? 'Aluno cadastrado!' : 'Dados salvos!').then((r) => { if (r && ED === at) { ED = ''; if (novo) QS = ''; render(); window.scrollTo(0, 0); } }).finally(() => { busy = false; });
   }
   if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px'), ask: val('pq') }, atok), 'Recado publicado!').then((r) => { if (r) clear('pt', 'px', 'pq'); });
-  if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) clear('cn', 'cd', 'cg', 'cp'); });
+  if (act === 'camp') { if (busy) return; busy = true; afterAdmin(api('add_camp', { img: CIMG, type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) { CIMG = ''; clear('cn', 'cd', 'cg', 'cp', 'ct'); render(); } }).finally(() => { busy = false; }); }
 });
 
 document.addEventListener('keydown', (e) => { // Enter envia a resposta
@@ -404,6 +442,15 @@ document.addEventListener('keydown', (e) => { // Enter envia a resposta
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { QS = e.target.value; filterStudents(); } });
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.cfile) {
+    const id = e.target.dataset.cfile, file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    arm = '';
+    if (id === 'new') run(shrinkImage(file)).then((img) => { if (img) { CIMG = img; render(); } });
+    else { toast('Enviando imagem…'); afterAdmin(shrinkImage(file).then((img) => api('set_camp_img', { id, img }, atok)), 'Imagem salva!'); }
+    return;
+  }
   if (e.target.dataset.file) {
     const id = e.target.dataset.file, file = e.target.files[0];
     e.target.value = '';

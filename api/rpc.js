@@ -39,6 +39,14 @@ function profile(b) {
     start: Math.min(11, Math.max(0, Math.round(num(b.start)))),
   };
 }
+// Imagem JPEG em base64, já reduzida pelo navegador
+const jpeg = (v, max) => {
+  const p = String(v);
+  if (p.length > max) throw fail(400, 'Imagem muito grande.');
+  if (!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(p)) throw fail(400, 'Formato de imagem inválido.');
+  return p;
+};
+const CAMP_IMG_MAX = 450000;
 const list = (o) => Object.values(o || {});
 
 // Campos que qualquer visitante pode ver
@@ -349,9 +357,7 @@ const actions = {
       await redis.hset('students', { [s.id]: { ...s, photo: 0 } });
       return { ok: true };
     }
-    const p = String(b.photo);
-    if (p.length > 200000) throw fail(400, 'Foto muito grande.');
-    if (!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(p)) throw fail(400, 'Formato de foto inválido.');
+    const p = jpeg(b.photo, 200000);
     await redis.hset('photos', { [s.id]: p });
     await redis.hset('students', { [s.id]: { ...s, photo: Date.now() } });
     return { ok: true };
@@ -497,8 +503,22 @@ const actions = {
       winner: '',
       ts: Date.now(),
     };
+    if (b.img) {
+      await redis.hset('camp_img', { [c.id]: jpeg(b.img, CAMP_IMG_MAX) });
+      c.img = c.ts;
+    }
     await redis.hset('campaigns', { [c.id]: c });
     return { id: c.id };
+  },
+
+  // vazio = remover
+  async set_camp_img(redis, b, req) {
+    session(req, 'admin');
+    const c = await redis.hget('campaigns', str(b.id, 40));
+    if (!c) throw fail(404, 'Campanha não encontrada.');
+    if (b.img) await redis.hset('camp_img', { [c.id]: jpeg(b.img, CAMP_IMG_MAX) }); else await redis.hdel('camp_img', c.id);
+    await redis.hset('campaigns', { [c.id]: { ...c, img: b.img ? Date.now() : 0 } });
+    return { ok: true };
   },
 
   async raise(redis, b, req) {
@@ -527,6 +547,7 @@ const actions = {
     session(req, 'admin');
     const cid = str(b.id, 40);
     await redis.hdel('campaigns', cid);
+    await redis.hdel('camp_img', cid);
     const rel = list(await redis.hgetall('entries')).filter((e) => e.camp === cid).map((e) => `${e.camp}_${e.kid}`);
     if (rel.length) await redis.hdel('entries', ...rel);
     return { ok: true };

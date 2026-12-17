@@ -7,11 +7,11 @@ process.env.SESSION_SECRET = 'segredo-de-teste-com-mais-de-16-caracteres';
 const assert = require('assert');
 const handler = require('../api/rpc');
 const photo = require('../api/photo');
-async function getPhoto(id) {
+async function getPhoto(id, key = 'id') {
   const h = {};
   let body;
   const res = { setHeader(k, v) { h[k] = v; }, end(b) { body = b; } };
-  await photo({ method: 'GET', url: '/api/photo?id=' + id }, res);
+  await photo({ method: 'GET', url: `/api/photo?${key}=` + id }, res);
   return { status: res.statusCode, h, body };
 }
 
@@ -198,6 +198,23 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await ok('raise', { id: camp.id, raised: 200 }, A);
   const sor = await ok('add_camp', { type: 'sorteio', title: 'Bola', prize: 'Bola oficial' }, A);
   await bad(400, 'draw', { id: sor.id }, A);
+  // imagem da campanha
+  const campOf = async (i) => (await ok('public')).campaigns.find((x) => x.id === i);
+  await bad(400, 'add_camp', { title: 'x', img: 'PHN2Zz4=' }, A);
+  await bad(400, 'add_camp', { title: 'x', img: '/9j/' + 'A'.repeat(450001) }, A);
+  await bad(401, 'set_camp_img', { id: camp.id, img: jpg }, m.token);
+  const ci = await ok('add_camp', { title: 'Com imagem', img: jpg }, A);
+  assert.ok((await campOf(ci.id)).img && !(await campOf(camp.id)).img);
+  assert.ok(!JSON.stringify(await ok('public')).includes(jpg));
+  assert.strictEqual((await getPhoto(ci.id, 'camp')).status, 200);
+  assert.strictEqual((await getPhoto(ci.id)).status, 404);
+  await ok('set_camp_img', { id: camp.id, img: jpg }, A);
+  await ok('raise', { id: camp.id, raised: 200 }, A);
+  assert.ok((await campOf(camp.id)).img, 'atualizar valor não perde a imagem');
+  await ok('set_camp_img', { id: camp.id, img: '' }, A);
+  assert.strictEqual((await getPhoto(camp.id, 'camp')).status, 404);
+  await ok('del_camp', { id: ci.id }, A);
+  assert.strictEqual((await getPhoto(ci.id, 'camp')).status, 404);
   await bad(401, 'join', { camp: sor.id });
   await ok('join', { camp: sor.id }, m.token);
   await ok('join', { camp: sor.id }, j.token);

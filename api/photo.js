@@ -1,14 +1,15 @@
 'use strict';
-// Entrega a foto de um aluno: /api/photo?id=<aluno>&v=<versão>
+// Entrega a foto de um aluno (?id=<aluno>) ou a imagem de uma campanha (?camp=<campanha>); o &v=<versão> só evita cópia antiga
 const { getStore } = require('../lib/store');
 
 module.exports = async function handler(req, res) {
   const end = (status) => { res.statusCode = status; res.setHeader('Cache-Control', 'no-store'); res.end(); };
   try {
     if (req.method !== 'GET' && req.method !== 'HEAD') return end(405);
-    const sid = new URL(req.url, 'http://local').searchParams.get('id') || '';
+    const q = new URL(req.url, 'http://local').searchParams, camp = q.get('camp');
+    const sid = camp || q.get('id') || '';
     if (!/^[0-9a-f]{12}$/.test(sid)) return end(404);
-    const b64 = await getStore().hget('photos', sid);
+    const b64 = await getStore().hget(camp ? 'camp_img' : 'photos', sid);
     if (typeof b64 !== 'string') return end(404);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'image/jpeg');
