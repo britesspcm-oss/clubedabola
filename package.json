@@ -1,0 +1,13 @@
+{
+  "name": "escolinha-futebol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App de gestão de escolinha de futebol para a Vercel",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node scripts/smoke.js"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.34.0"
+  }
+}

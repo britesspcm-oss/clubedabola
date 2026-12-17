@@ -1,0 +1,284 @@
+'use strict';
+const crypto = require('crypto');
+const { getStore } = require('../lib/store');
+const { sign, verify, safeEqual, hashPassword, checkPassword } = require('../lib/auth');
+
+const ADMIN_TTL = 60 * 60 * 8; // 8 horas
+const PARENT_TTL = 60 * 60 * 24 * 30; // 30 dias
+
+const fail = (status, error) => Object.assign(new Error(error), { status });
+const id = () => crypto.randomBytes(6).toString('hex');
+const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
+const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+const list = (o) => Object.values(o || {});
+
+// Campos que qualquer visitante pode ver
+const pub = (s) => ({ id: s.id, name: s.name, birth: s.birth, category: s.category, note: s.note });
+// Campos financeiros: só o responsável do aluno e o administrador
+const priv = (s) => ({ ...pub(s), parent: s.parent, value: s.value, dueDay: s.dueDay, start: s.start, fees: s.fees || {}, user: s.user || '' });
+
+async function limit(redis, req, bucket, max) {
+  const ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0].trim();
+  const k = `rl:${bucket}:${ip}`;
+  const n = await redis.incr(k);
+  if (n === 1) await redis.expire(k, 600);
+  if (n > max) throw fail(429, 'Muitas tentativas. Aguarde alguns minutos.');
+}
+
+function session(req, role) {
+  const h = String(req.headers.authorization || '');
+  const p = verify(h.startsWith('Bearer ') ? h.slice(7) : '');
+  if (!p || p.role !== role) throw fail(401, 'Sessão expirada. Entre novamente.');
+  return p;
+}
+
+async function allStudents(redis) {
+  return list(await redis.hgetall('students')).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR'));
+}
+
+async function publicData(redis) {
+  const [students, posts, camps, entries] = await Promise.all([
+    allStudents(redis),
+    redis.hgetall('posts'),
+    redis.hgetall('campaigns'),
+    redis.hgetall('entries'),
+  ]);
+  const counts = {};
+  for (const e of list(entries)) counts[e.camp] = (counts[e.camp] || 0) + 1;
+  return {
+    students: students.map(pub),
+    posts: list(posts).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
+    campaigns: list(camps).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
+    counts,
+  };
+}
+
+async function parentData(redis, sid) {
+  const s = await redis.hget('students', sid);
+  if (!s) throw fail(401, 'Aluno não encontrado.');
+  const pix = (await redis.hget('config', 'pix')) || {};
+  const entries = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => e.camp);
+  return { student: priv(s), pix, joined: entries };
+}
+
+async function adminData(redis) {
+  const [students, pix] = await Promise.all([allStudents(redis), redis.hget('config', 'pix')]);
+  return { students: students.map(priv), pix: pix || {} };
+}
+
+async function usernameTaken(redis, user, exceptSid) {
+  const u = await redis.hget('users', user.toLowerCase());
+  return !!(u && u.sid !== exceptSid);
+}
+
+async function setAccess(redis, sid, user, pass) {
+  const s = await redis.hget('students', sid);
+  if (!s) throw fail(404, 'Aluno não encontrado.');
+  if (!user || user.length < 3) throw fail(400, 'Usuário com pelo menos 3 caracteres.');
+  if (String(pass || '').length < 6) throw fail(400, 'Senha com pelo menos 6 caracteres.');
+  if (await usernameTaken(redis, user, sid)) throw fail(409, 'Esse usuário já existe.');
+  if (s.user && s.user.toLowerCase() !== user.toLowerCase()) await redis.hdel('users', s.user.toLowerCase());
+  const { salt, hash } = await hashPassword(pass);
+  await redis.hset('users', { [user.toLowerCase()]: { sid, salt, hash } });
+  await redis.hset('students', { [sid]: { ...s, user } });
+}
+
+const actions = {
+  // ---------- público ----------
+  async public(redis) {
+    return publicData(redis);
+  },
+
+  async login(redis, b, req) {
+    await limit(redis, req, 'login', 15);
+    const user = str(b.user, 60).toLowerCase();
+    const u = user ? await redis.hget('users', user) : null;
+    // compara sempre, para não revelar se o usuário existe
+    const ok = u ? await checkPassword(String(b.pass || ''), u.salt, u.hash) : (await hashPassword('x'), false);
+    if (!ok) throw fail(401, 'Usuário ou senha incorretos.');
+    return { token: sign({ role: 'parent', sid: u.sid }, PARENT_TTL), ...(await parentData(redis, u.sid)) };
+  },
+
+  async me(redis, b, req) {
+    const p = session(req, 'parent');
+    return parentData(redis, p.sid);
+  },
+
+  async join(redis, b, req) {
+    const p = session(req, 'parent');
+    const c = await redis.hget('campaigns', str(b.camp, 40));
+    if (!c || c.type !== 'sorteio') throw fail(404, 'Sorteio não encontrado.');
+    if (c.winner) throw fail(409, 'Este sorteio já foi realizado.');
+    await redis.hset('entries', { [`${c.id}_${p.sid}`]: { camp: c.id, kid: p.sid, at: Date.now() } });
+    return { ok: true };
+  },
+
+  async admin_login(redis, b, req) {
+    await limit(redis, req, 'admin', 10);
+    const expected = process.env.ADMIN_PASSWORD;
+    if (!expected) throw fail(500, 'ADMIN_PASSWORD não configurada.');
+    if (!safeEqual(b.pass || '', expected)) throw fail(401, 'Senha incorreta.');
+    return { token: sign({ role: 'admin' }, ADMIN_TTL) };
+  },
+
+  // ---------- administração ----------
+  async admin_data(redis, b, req) {
+    session(req, 'admin');
+    return adminData(redis);
+  },
+
+  async save_pix(redis, b, req) {
+    session(req, 'admin');
+    await redis.hset('config', { pix: { name: str(b.name, 80), code: str(b.code, 1000) } });
+    return { ok: true };
+  },
+
+  async add_student(redis, b, req) {
+    session(req, 'admin');
+    const name = str(b.name, 80);
+    if (!name) throw fail(400, 'Informe o nome do aluno.');
+    const s = {
+      id: id(),
+      name,
+      birth: /^\d{4}-\d{2}-\d{2}$/.test(b.birth || '') ? b.birth : '',
+      category: str(b.category, 40),
+      note: '',
+      parent: str(b.parent, 80),
+      value: Math.max(0, num(b.value)),
+      dueDay: Math.min(28, Math.max(1, Math.round(num(b.dueDay, 10)))),
+      start: Math.min(11, Math.max(0, Math.round(num(b.start)))),
+      fees: {},
+      user: '',
+    };
+    await redis.hset('students', { [s.id]: s });
+    if (b.user || b.pass) {
+      try {
+        await setAccess(redis, s.id, str(b.user, 60), String(b.pass || ''));
+      } catch (e) {
+        await redis.hdel('students', s.id); // não deixa aluno sem acesso por erro de cadastro
+        throw e;
+      }
+    }
+    return { id: s.id };
+  },
+
+  async set_access(redis, b, req) {
+    session(req, 'admin');
+    await setAccess(redis, str(b.id, 40), str(b.user, 60), String(b.pass || ''));
+    return { ok: true };
+  },
+
+  async set_note(redis, b, req) {
+    session(req, 'admin');
+    const s = await redis.hget('students', str(b.id, 40));
+    if (!s) throw fail(404, 'Aluno não encontrado.');
+    await redis.hset('students', { [s.id]: { ...s, note: str(b.note, 80) } });
+    return { ok: true };
+  },
+
+  async toggle_fee(redis, b, req) {
+    session(req, 'admin');
+    if (!/^\d{4}-\d{2}$/.test(b.key || '')) throw fail(400, 'Mês inválido.');
+    const s = await redis.hget('students', str(b.id, 40));
+    if (!s) throw fail(404, 'Aluno não encontrado.');
+    const fees = { ...(s.fees || {}) };
+    fees[b.key] = { paid: !(fees[b.key] && fees[b.key].paid), at: Date.now() };
+    await redis.hset('students', { [s.id]: { ...s, fees } });
+    return { ok: true };
+  },
+
+  async del_student(redis, b, req) {
+    session(req, 'admin');
+    const sid = str(b.id, 40);
+    const s = await redis.hget('students', sid);
+    if (!s) return { ok: true };
+    await redis.hdel('students', sid);
+    if (s.user) await redis.hdel('users', s.user.toLowerCase());
+    const mine = list(await redis.hgetall('entries')).filter((e) => e.kid === sid).map((e) => `${e.camp}_${e.kid}`);
+    if (mine.length) await redis.hdel('entries', ...mine);
+    return { ok: true };
+  },
+
+  async add_post(redis, b, req) {
+    session(req, 'admin');
+    const title = str(b.title, 120);
+    if (!title) throw fail(400, 'Informe o título.');
+    const p = { id: id(), title, text: str(b.text, 3000), ts: Date.now() };
+    await redis.hset('posts', { [p.id]: p });
+    return { id: p.id };
+  },
+
+  async del_post(redis, b, req) {
+    session(req, 'admin');
+    await redis.hdel('posts', str(b.id, 40));
+    return { ok: true };
+  },
+
+  async add_camp(redis, b, req) {
+    session(req, 'admin');
+    const title = str(b.title, 120);
+    if (!title) throw fail(400, 'Informe o título.');
+    const c = {
+      id: id(),
+      type: b.type === 'sorteio' ? 'sorteio' : 'campanha',
+      title,
+      desc: str(b.desc, 2000),
+      goal: Math.max(0, num(b.goal)),
+      prize: str(b.prize, 120),
+      raised: 0,
+      winner: '',
+      ts: Date.now(),
+    };
+    await redis.hset('campaigns', { [c.id]: c });
+    return { id: c.id };
+  },
+
+  async raise(redis, b, req) {
+    session(req, 'admin');
+    const c = await redis.hget('campaigns', str(b.id, 40));
+    if (!c) throw fail(404, 'Campanha não encontrada.');
+    await redis.hset('campaigns', { [c.id]: { ...c, raised: Math.max(0, num(b.raised)) } });
+    return { ok: true };
+  },
+
+  async draw(redis, b, req) {
+    session(req, 'admin');
+    const c = await redis.hget('campaigns', str(b.id, 40));
+    if (!c || c.type !== 'sorteio') throw fail(404, 'Sorteio não encontrado.');
+    if (c.winner) throw fail(409, 'Este sorteio já foi realizado.');
+    const kids = list(await redis.hgetall('entries')).filter((e) => e.camp === c.id);
+    if (!kids.length) throw fail(400, 'Ainda não há participantes.');
+    const pick = kids[crypto.randomInt(kids.length)];
+    const s = await redis.hget('students', pick.kid);
+    const winner = s ? s.name : 'Participante';
+    await redis.hset('campaigns', { [c.id]: { ...c, winner } });
+    return { winner };
+  },
+
+  async del_camp(redis, b, req) {
+    session(req, 'admin');
+    const cid = str(b.id, 40);
+    await redis.hdel('campaigns', cid);
+    const rel = list(await redis.hgetall('entries')).filter((e) => e.camp === cid).map((e) => `${e.camp}_${e.kid}`);
+    if (rel.length) await redis.hdel('entries', ...rel);
+    return { ok: true };
+  },
+};
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    if (req.method !== 'POST') throw fail(405, 'Método não permitido.');
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const fn = Object.prototype.hasOwnProperty.call(actions, body.action) ? actions[body.action] : null;
+    if (!fn) throw fail(400, 'Ação inválida.');
+    const out = await fn(getStore(), body, req);
+    res.status(200).json(out);
+  } catch (e) {
+    const status = e.status || 500;
+    if (status === 500) console.error(e);
+    res.status(status).json({ error: status === 500 && !e.status ? 'Erro interno.' : e.message });
+  }
+};
+
+module.exports.actions = actions;

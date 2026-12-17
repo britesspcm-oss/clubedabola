@@ -1,0 +1,268 @@
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const brl = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const pad = (n) => String(n).padStart(2, '0');
+const now = new Date();
+const Y = now.getFullYear();
+const TODAY = Y + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+const key = (m) => Y + '-' + pad(m + 1);
+const due = (p, m) => Y + '-' + pad(m + 1) + '-' + pad(Math.min(28, +p.dueDay || 10));
+const fmtD = (d) => d.split('-').reverse().join('/');
+const val = (id) => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+
+function status(p, m) {
+  const f = (p.fees || {})[key(m)];
+  if (f && f.paid) return 'ok';
+  if (m < (+p.start || 0)) return 'na';
+  return due(p, m) < TODAY ? 'er' : 'wa';
+}
+const TAG = { ok: ['Paga', 't-ok'], er: ['Em atraso', 't-er'], wa: ['A vencer', 't-wa'] };
+const SL = { ok: 'Pago', er: 'Não pago (vencido)', wa: 'Não pago (a vencer)' };
+
+/* ---------- estado ---------- */
+let tab = 'home', AT = 'painel', FM = now.getMonth(), FF = 'er', PS = 'all';
+let PUB = { students: [], posts: [], campaigns: [], counts: {} };
+let ME = null, ADM = null, loaded = false;
+let msg = '', arm = '', pending = false;
+let ptok = '', atok = '';
+try { ptok = localStorage.getItem('ptok') || ''; atok = sessionStorage.getItem('atok') || ''; } catch (e) {}
+
+async function api(action, data, tok) {
+  const r = await fetch('/api/rpc', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}) },
+    body: JSON.stringify({ action, ...(data || {}) }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Não foi possível concluir.'); e.status = r.status; throw e; }
+  return j;
+}
+function toast(t) { msg = t; render(); setTimeout(() => { msg = ''; render(); }, 2400); }
+async function run(p, ok) {
+  try { const r = await p; if (ok) toast(ok); return r; }
+  catch (e) {
+    if (e.status === 401 && atok && tab === 'admin') { logoutAdmin(); toast('Sessão expirada. Entre novamente.'); }
+    else toast(e.message || 'Não foi possível salvar.');
+  }
+}
+function copy(t) {
+  const done = () => toast('Copiado!');
+  const fb = () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); done(); };
+  try { navigator.clipboard.writeText(t).then(done, fb); } catch (e) { fb(); }
+}
+
+/* ---------- carregamento ---------- */
+async function loadPublic() { try { PUB = await api('public'); loaded = true; } catch (e) {} render(); }
+async function loadMe() {
+  if (!ptok) return;
+  try { ME = await api('me', {}, ptok); }
+  catch (e) { if (e.status === 401) logoutParent(); }
+  render();
+}
+async function loadAdmin() {
+  if (!atok) return;
+  try { ADM = await api('admin_data', {}, atok); }
+  catch (e) { if (e.status === 401) logoutAdmin(); }
+  render();
+}
+function logoutParent() { ptok = ''; ME = null; try { localStorage.removeItem('ptok'); } catch (e) {} }
+function logoutAdmin() { atok = ''; ADM = null; try { sessionStorage.removeItem('atok'); } catch (e) {} }
+const reloadAll = () => Promise.all([loadPublic(), loadAdmin(), loadMe()]);
+
+/* ---------- telas ---------- */
+function tabs() {
+  const t = [['home', 'Início'], ['alunos', 'Alunos'], ['camp', 'Campanhas'], ['pais', 'Área dos pais'], ['admin', 'Administração']];
+  $('#nav').innerHTML = t.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
+}
+
+function vHome() {
+  const bd = PUB.students.filter((s) => s.birth && +s.birth.slice(5, 7) === now.getMonth() + 1).sort((a, b) => a.birth.slice(8) - b.birth.slice(8));
+  const posts = PUB.posts;
+  return `<div class="card"><h2>🎂 Aniversariantes de ${MES[now.getMonth()]}</h2>${bd.length ? bd.map((s) => `<div class="fee"><span><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')}</span></span><span>${s.birth.slice(8)}/${s.birth.slice(5, 7)} 🎉</span></div>`).join('') : '<div class="empty">Nenhum aniversariante este mês.</div>'}</div>
+<h2>📌 Mural de recados</h2>${posts.length ? posts.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div style="white-space:pre-wrap">${esc(p.text)}</div><div class="mu" style="margin-top:6px">${new Date(p.ts).toLocaleDateString('pt-BR')}</div></div>`).join('') : '<div class="empty">Nenhum recado por enquanto.</div>'}`;
+}
+
+function vAlunos() {
+  const S = PUB.students;
+  return `<h2>⭐ Mural dos alunos</h2>${S.length ? `<div class="grid">${S.map((s) => `<div class="card kid"><div class="av">${esc((s.name || '?')[0].toUpperCase())}</div><b>${esc(s.name)}</b><div class="mu">${esc(s.category || '')}</div>${s.note ? `<div style="margin-top:6px;font-size:.85rem">🏅 ${esc(s.note)}</div>` : ''}</div>`).join('')}</div>` : '<div class="empty">Nenhum aluno cadastrado.</div>'}`;
+}
+
+function vCamp() {
+  const C = PUB.campaigns;
+  return `<h2>🎁 Campanhas e sorteios</h2>${C.length ? C.map((c) => {
+    const n = PUB.counts[c.id] || 0;
+    const mine = ME && ME.joined.includes(c.id);
+    const pc = c.goal ? Math.min(100, Math.round((+c.raised || 0) / c.goal * 100)) : 0;
+    const sorteio = c.type === 'sorteio';
+    return `<div class="card"><span class="tag t-mu">${sorteio ? 'Sorteio' : 'Campanha'}</span><h3 style="margin-top:6px">${esc(c.title)}</h3><div style="white-space:pre-wrap">${esc(c.desc)}</div>
+${sorteio ? `<div class="mu" style="margin:6px 0">Prêmio: ${esc(c.prize || '—')} · ${n} participante(s)</div>${c.winner ? `<div class="tag t-ok">🏆 Ganhador: ${esc(c.winner)}</div>` : (ME ? (mine ? '<div class="tag t-ok">Seu aluno já está participando ✔</div>' : `<button class="btn s" data-join="${c.id}">Participar com meu aluno</button>`) : '<div class="mu">Entre na Área dos pais para participar.</div>')}` : `<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${brl(c.raised)} de ${brl(c.goal)} (${pc}%)</div>`}
+${ADM ? `<div class="row" style="margin-top:8px">${sorteio ? (c.winner ? '' : `<button class="btn s g" data-draw="${c.id}">Sortear agora</button>`) : `<input id="r${c.id}" type="number" placeholder="Total arrecadado"><button class="btn s g" data-raise="${c.id}">Atualizar</button>`}<button class="btn s d" data-del="camp|${c.id}">${arm === 'camp|' + c.id ? 'Confirmar?' : 'Excluir'}</button></div>` : ''}</div>`;
+  }).join('') : '<div class="empty">Nenhuma campanha ativa.</div>'}`;
+}
+
+function vPais() {
+  if (!ME) {
+    return `<div class="card"><h2>🔒 Acesso dos pais</h2><div class="mu">Entre com o usuário e a senha fornecidos pela escolinha.</div><input id="lu" placeholder="Usuário" autocomplete="username" autocapitalize="none"><input id="lp" type="password" placeholder="Senha" autocomplete="current-password"><button class="btn" data-act="login">Entrar</button></div>`;
+  }
+  const p = ME.student, pix = ME.pix || {};
+  const fees = MES.map((m, i) => ({ m, i, st: status(p, i) })).filter((f) => f.st !== 'na');
+  const paid = fees.filter((f) => f.st === 'ok'), open = fees.filter((f) => f.st !== 'ok');
+  return `<div class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Aluno: ${esc(p.name)}</h2><button class="btn s g" data-act="logout">Sair</button></div></div>
+<div class="card"><h2>💸 Pagar com PIX</h2>${pix.code ? `<div class="mu">Recebedor: ${esc(pix.name || 'Escolinha')}</div><div class="pix">${esc(pix.code)}</div><button class="btn" data-copy="1">Copiar código PIX</button>` : '<div class="empty">A escolinha ainda não cadastrou o código PIX.</div>'}</div>
+<div class="card"><h2>Mensalidades · ${Y}</h2><div class="mu">Valor: ${brl(p.value)} · vencimento todo dia ${Math.min(28, +p.dueDay || 10)}</div><h3 style="margin-top:12px">Em aberto / a vencer</h3>${open.length ? open.map((f) => `<div class="fee"><span>${f.m}<br><span class="mu">vence ${fmtD(due(p, f.i))}</span></span><span class="tag ${TAG[f.st][1]}">${TAG[f.st][0]}</span></div>`).join('') : '<div class="empty">Tudo em dia! 🎉</div>'}
+<h3 style="margin-top:12px">Pagas</h3>${paid.length ? paid.map((f) => `<div class="fee"><span>${f.m}</span><span class="tag t-ok">Paga</span></div>`).join('') : '<div class="empty">Nenhuma mensalidade paga ainda.</div>'}</div>`;
+}
+
+/* ----- administração ----- */
+function gate() {
+  return `<div class="card"><h2>🔒 Administração</h2><div class="mu">Área restrita à escolinha.</div><input id="ap" type="password" placeholder="Senha de administrador" autocomplete="current-password"><button class="btn" data-act="alogin">Entrar</button></div>`;
+}
+
+function fin(R) {
+  const sum = (l) => l.reduce((a, s) => a + (+s.value || 0), 0);
+  const ov = (s) => MES.map((_, i) => i).filter((i) => status(s, i) === 'er');
+  const cur = R.filter((s) => status(s, FM) !== 'na'), paid = cur.filter((s) => status(s, FM) === 'ok'), open = cur.filter((s) => status(s, FM) !== 'ok');
+  const exp = sum(cur), rec = sum(paid), pc = exp ? Math.round(rec / exp * 100) : 0;
+  const dec = now.getMonth() === 11, nx = (now.getMonth() + 1) % 12;
+  const nl = R.filter((s) => dec || status(s, nx) !== 'na'), nT = sum(nl), nP = sum(nl.filter((s) => !dec && status(s, nx) === 'ok'));
+  const atr = R.map((s) => ({ s, m: ov(s) })).filter((x) => x.m.length), atT = atr.reduce((a, x) => a + x.m.length * (+x.s.value || 0), 0);
+  let rows;
+  if (FF === 'er') rows = atr.map((x) => `<div class="fee"><span><b>${esc(x.s.name)}</b><br><span class="mu">${x.m.map((i) => MES[i].slice(0, 3)).join(', ')}</span></span><span class="tag t-er">${brl(x.m.length * (+x.s.value || 0))}</span></div>`);
+  else rows = (FF === 'pg' ? paid : open).map((s) => `<div class="fee"><span><b>${esc(s.name)}</b><br><span class="mu">${esc(s.category || '')} · vence ${fmtD(due(s, FM))}</span></span><span class="tag ${FF === 'pg' ? 't-ok' : 't-wa'}">${brl(s.value)}</span></div>`);
+  return `<div class="card"><h2>📊 Financeiro</h2><span class="mu">Mês de consulta</span><select id="fm">${MES.map((m, i) => `<option value="${i}" ${i === FM ? 'selected' : ''}>${m} ${Y}</option>`).join('')}</select>
+<div class="row" style="margin:8px 0"><div><div class="mu">Previsto</div><b>${brl(exp)}</b></div><div><div class="mu">Recebido</div><b style="color:var(--pr)">${brl(rec)}</b></div><div><div class="mu">Em aberto</div><b style="color:var(--er)">${brl(exp - rec)}</b></div></div>
+<div class="bar"><i style="width:${pc}%"></i></div><div class="mu">${pc}% recebido · ${paid.length} pago(s), ${open.length} em aberto</div>
+<div style="background:var(--pr2);border-radius:10px;padding:10px;margin:12px 0"><b>📈 Estimativa de ${MES[nx]}${dec ? ' ' + (Y + 1) : ''}</b><div>Mensalidades previstas: <b>${brl(nT)}</b> (${nl.length} aluno(s))</div>${nP ? `<div class="mu">Já pago adiantado: ${brl(nP)}</div>` : ''}<div class="mu">Atrasos acumulados a recuperar: ${brl(atT)} (${brl(nT + atT)} se tudo for pago)</div></div>
+<span class="mu">Consulta de alunos</span><select id="ff"><option value="er" ${FF === 'er' ? 'selected' : ''}>Com parcelas vencidas (todo o ano)</option><option value="pg" ${FF === 'pg' ? 'selected' : ''}>Pagos em ${MES[FM]}</option><option value="ab" ${FF === 'ab' ? 'selected' : ''}>Em aberto em ${MES[FM]}</option></select>
+${rows.length ? rows.join('') : '<div class="empty">Nenhum aluno nesta consulta.</div>'}</div>`;
+}
+
+function pdata(R) {
+  const all = R.map((s) => ({ s, st: status(s, FM) })).filter((r) => r.st !== 'na');
+  return { all, rows: all.filter((r) => PS === 'all' || (PS === 'pg' ? r.st === 'ok' : r.st !== 'ok')) };
+}
+function plan(R) {
+  const { all, rows } = pdata(R);
+  const t = (l) => l.reduce((a, r) => a + (+r.s.value || 0), 0), pg = all.filter((r) => r.st === 'ok'), np = all.filter((r) => r.st !== 'ok');
+  return `<div class="card"><h2>📑 Planilha de pagamentos</h2><div class="row"><div><span class="mu">Mês</span><select id="fm">${MES.map((m, i) => `<option value="${i}" ${i === FM ? 'selected' : ''}>${m} ${Y}</option>`).join('')}</select></div><div><span class="mu">Situação</span><select id="ps"><option value="all" ${PS === 'all' ? 'selected' : ''}>Todos</option><option value="pg" ${PS === 'pg' ? 'selected' : ''}>Pagos</option><option value="np" ${PS === 'np' ? 'selected' : ''}>Não pagos</option></select></div></div>
+<div style="overflow-x:auto;margin:10px 0"><table class="tb"><thead><tr><th>#</th><th>Aluno</th><th>Categoria</th><th>Responsável</th><th>Vencimento</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.s.name)}</td><td>${esc(r.s.category || '')}</td><td>${esc(r.s.parent || '')}</td><td>${fmtD(due(r.s, FM))}</td><td>${brl(r.s.value)}</td><td><span class="tag ${TAG[r.st][1]}">${SL[r.st]}</span></td></tr>`).join('') || '<tr><td colspan="7">Nenhum aluno.</td></tr>'}</tbody><tfoot><tr><td colspan="5">Pagos: ${pg.length}</td><td colspan="2">${brl(t(pg))}</td></tr><tr><td colspan="5">Não pagos: ${np.length}</td><td colspan="2">${brl(t(np))}</td></tr></tfoot></table></div><button class="btn" data-csv="1">⬇ Baixar planilha (CSV)</button></div>`;
+}
+function csvDown(R) {
+  const { rows } = pdata(R);
+  const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
+  const head = ['Aluno', 'Categoria', 'Responsável', 'Vencimento', 'Valor', 'Situação'].map(q).join(';');
+  const body = rows.map((r) => [r.s.name, r.s.category, r.s.parent, fmtD(due(r.s, FM)), String(r.s.value || 0).replace('.', ','), SL[r.st]].map(q).join(';'));
+  const blob = new Blob(['﻿' + [head].concat(body).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mensalidades-' + MES[FM] + '-' + Y + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function vAdmin() {
+  if (!atok || !ADM) return gate();
+  const R = ADM.students, pix = ADM.pix || {};
+  const sn = `<div class="row" style="margin-bottom:10px"><button class="btn s ${AT === 'painel' ? '' : 'g'}" data-at="painel">Painel e alunos</button><button class="btn s ${AT === 'plan' ? '' : 'g'}" data-at="plan">Planilha</button><button class="btn s g" data-act="alogout">Sair</button></div>`;
+  if (AT === 'plan') return sn + plan(R);
+  const st = R.map((s) => `<div class="card"><b>${esc(s.name)}</b> <span class="mu">${esc(s.category || '')} · resp.: ${esc(s.parent || '—')} · ${brl(s.value)}</span>
+<div style="margin:6px 0">${s.user ? `Usuário dos pais: <b>${esc(s.user)}</b>` : '<span class="mu">Sem acesso cadastrado.</span>'}</div>
+<div class="row"><input id="au${s.id}" placeholder="Usuário dos pais" value="${esc(s.user || '')}" autocapitalize="none"><input id="aw${s.id}" type="text" placeholder="Nova senha (mín. 6)" autocomplete="off"><button class="btn s g" data-acc="${s.id}">Salvar acesso</button></div>
+<div class="mu" style="margin-top:6px">Toque no mês para marcar como pago:</div><div class="chips">${MES.map((m, i) => { const x = status(s, i); return `<button class="chip ${x === 'ok' ? 'p' : ''}" data-fee="${s.id}|${i}" ${x === 'na' ? 'style="opacity:.45"' : ''}>${m.slice(0, 3)}</button>`; }).join('')}</div>
+<div class="row" style="margin-top:8px"><input id="n${s.id}" placeholder="Destaque (ex.: Craque do mês)" value="${esc(s.note || '')}"><button class="btn s g" data-note="${s.id}">Salvar destaque</button><button class="btn s d" data-del="student|${s.id}">${arm === 'student|' + s.id ? 'Confirmar?' : 'Remover'}</button></div></div>`).join('');
+  return sn + `${fin(R)}<div class="card"><h2>PIX da escolinha</h2><input id="pn" placeholder="Nome do recebedor" value="${esc(pix.name || '')}"><textarea id="pc" rows="3" placeholder="Cole aqui o código PIX copia e cola (ou a chave)">${esc(pix.code || '')}</textarea><button class="btn" data-act="pix">Salvar PIX</button></div>
+<div class="card"><h2>Novo aluno</h2><input id="sn" placeholder="Nome do aluno"><div class="row"><div><span class="mu">Nascimento</span><input id="sb" type="date"></div><input id="sc" placeholder="Categoria (ex.: Sub-9)"></div><input id="sp" placeholder="Nome do responsável"><div class="row"><input id="sv" type="number" placeholder="Mensalidade (R$)"><input id="sd" type="number" min="1" max="28" placeholder="Dia de vencimento"></div>
+<span class="mu">Cobrar mensalidades a partir de</span><select id="sm">${MES.map((m, i) => `<option value="${i}" ${i === now.getMonth() ? 'selected' : ''}>${m}</option>`).join('')}</select>
+<div class="row"><input id="su" placeholder="Usuário dos pais" autocapitalize="none"><input id="sw" placeholder="Senha (mín. 6)" autocomplete="off"></div><button class="btn" data-act="student">Cadastrar aluno</button></div>
+<div class="card"><h2>Novo recado</h2><input id="pt" placeholder="Título"><textarea id="px" rows="3" placeholder="Mensagem para os pais"></textarea><button class="btn" data-act="post">Publicar recado</button>${PUB.posts.map((p) => `<div class="fee"><span>${esc(p.title)}</span><button class="btn s d" data-del="post|${p.id}">${arm === 'post|' + p.id ? 'Confirmar?' : 'Apagar'}</button></div>`).join('')}</div>
+<div class="card"><h2>Nova campanha ou sorteio</h2><select id="ct"><option value="campanha">Campanha (meta em R$)</option><option value="sorteio">Sorteio</option></select><input id="cn" placeholder="Título"><textarea id="cd" rows="2" placeholder="Descrição"></textarea><div class="row"><input id="cg" type="number" placeholder="Meta em R$ (campanha)"><input id="cp" placeholder="Prêmio (sorteio)"></div><button class="btn" data-act="camp">Criar</button><div class="mu" style="margin-top:6px">Para sortear ou atualizar o valor arrecadado, use a aba Campanhas.</div></div>
+<h2>Alunos, acessos e mensalidades</h2>${st || '<div class="empty">Cadastre o primeiro aluno acima.</div>'}`;
+}
+
+/* ---------- desenho ---------- */
+function render() {
+  const a = document.activeElement;
+  if (a && /INPUT|TEXTAREA/.test(a.tagName)) { pending = true; return; }
+  pending = false;
+  tabs();
+  if (!loaded) { $('#app').innerHTML = '<div class="empty">Carregando…</div>'; return; }
+  const v = { home: vHome, pais: vPais, alunos: vAlunos, camp: vCamp, admin: vAdmin }[tab]();
+  $('#app').innerHTML = v + (msg ? `<div class="card" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--pr);color:#fff;padding:10px 18px;border-radius:99px;z-index:9">${esc(msg)}</div>` : '');
+}
+document.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 50));
+
+/* ---------- ações ---------- */
+async function afterAdmin(p, ok) { const r = await run(p, ok); await Promise.all([loadAdmin(), loadPublic()]); return r; }
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && ae !== b && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { pending = true; setTimeout(() => ae.blur(), 0); }
+  if (d.t) { tab = d.t; arm = ''; if (tab === 'pais') loadMe(); if (tab === 'admin') loadAdmin(); render(); return; }
+  if (d.at) { AT = d.at; render(); return; }
+  if (d.copy) { copy(ME.pix.code); return; }
+  if (d.csv) { csvDown(ADM.students); return; }
+  if (d.fee) { const [id, i] = d.fee.split('|'); afterAdmin(api('toggle_fee', { id, key: key(+i) }, atok)); return; }
+  if (d.note) { afterAdmin(api('set_note', { id: d.note, note: val('n' + d.note) }, atok), 'Salvo!'); return; }
+  if (d.acc) { afterAdmin(api('set_access', { id: d.acc, user: val('au' + d.acc), pass: document.getElementById('aw' + d.acc).value }, atok), 'Acesso salvo!'); return; }
+  if (d.del) {
+    if (arm !== d.del) { arm = d.del; render(); return; }
+    arm = '';
+    const [kind, id] = d.del.split('|');
+    const act = { student: 'del_student', post: 'del_post', camp: 'del_camp' }[kind];
+    afterAdmin(api(act, { id }, atok));
+    return;
+  }
+  if (d.join) { run(api('join', { camp: d.join }, ptok), 'Inscrição feita!').then(() => Promise.all([loadMe(), loadPublic()])); return; }
+  if (d.draw) { afterAdmin(api('draw', { id: d.draw }, atok), 'Sorteio realizado!'); return; }
+  if (d.raise) { afterAdmin(api('raise', { id: d.raise, raised: val('r' + d.raise) }, atok), 'Atualizado!'); return; }
+  const act = d.act;
+  if (!act) return;
+  if (act === 'login') {
+    run(api('login', { user: val('lu'), pass: document.getElementById('lp').value })).then((r) => {
+      if (!r) return;
+      ptok = r.token; ME = { student: r.student, pix: r.pix, joined: r.joined };
+      try { localStorage.setItem('ptok', ptok); } catch (x) {}
+      render();
+    });
+  }
+  if (act === 'logout') { logoutParent(); render(); }
+  if (act === 'alogin') {
+    run(api('admin_login', { pass: document.getElementById('ap').value })).then(async (r) => {
+      if (!r) return;
+      atok = r.token; try { sessionStorage.setItem('atok', atok); } catch (x) {}
+      await loadAdmin();
+    });
+  }
+  if (act === 'alogout') { logoutAdmin(); render(); }
+  if (act === 'pix') afterAdmin(api('save_pix', { name: val('pn'), code: val('pc') }, atok), 'PIX salvo!');
+  if (act === 'student') {
+    afterAdmin(api('add_student', { name: val('sn'), birth: val('sb'), category: val('sc'), parent: val('sp'), value: val('sv'), dueDay: val('sd'), start: val('sm'), user: val('su'), pass: document.getElementById('sw').value }, atok), 'Aluno cadastrado!')
+      .then((r) => { if (r) ['sn', 'sb', 'sc', 'sp', 'sv', 'sd', 'su', 'sw'].forEach((i) => { const el = document.getElementById(i); if (el) el.value = ''; }); });
+  }
+  if (act === 'post') afterAdmin(api('add_post', { title: val('pt'), text: val('px') }, atok), 'Recado publicado!').then((r) => { if (r) { $('#pt').value = ''; $('#px').value = ''; } });
+  if (act === 'camp') afterAdmin(api('add_camp', { type: val('ct'), title: val('cn'), desc: val('cd'), goal: val('cg'), prize: val('cp') }, atok), 'Criado!').then((r) => { if (r) ['cn', 'cd', 'cg', 'cp'].forEach((i) => { const el = document.getElementById(i); if (el) el.value = ''; }); });
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'fm') { FM = +e.target.value; render(); }
+  if (e.target.id === 'ff') { FF = e.target.value; render(); }
+  if (e.target.id === 'ps') { PS = e.target.value; render(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const id = e.target.id;
+  const btn = id === 'lp' || id === 'lu' ? '[data-act=login]' : id === 'ap' ? '[data-act=alogin]' : null;
+  if (btn) document.querySelector(btn).click();
+});
+
+/* ---------- início ---------- */
+render();
+(async () => {
+  await Promise.all([loadPublic(), loadMe(), loadAdmin()]);
+  setInterval(() => { if (tab === 'pais' && ptok) loadMe(); }, 30000);
+})();
