@@ -18,7 +18,7 @@ scripts/       teste automático (npm test)
 3. **Crie o banco:** no projeto, aba **Storage** (ou Marketplace), adicione **Upstash Redis** e conecte ao projeto. A Vercel cadastra as variáveis `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (ou `KV_REST_API_URL`/`KV_REST_API_TOKEN`); o app aceita os dois nomes. O nome exato dos menus pode mudar.
 4. Em **Settings → Environment Variables**, cadastre:
    - `ADMIN_PASSWORD`: senha para entrar na aba Administração.
-   - `SESSION_SECRET`: texto longo e aleatório (ex.: `openssl rand -hex 32`).
+   - `SESSION_SECRET`: texto longo e aleatório (ex.: `openssl rand -hex 32`). Se faltar, o app gera um a partir do token do banco.
 5. Faça um **Redeploy** para as variáveis valerem. Abra o endereço do projeto e entre em **Administração**.
 
 ## Primeiros passos no app
