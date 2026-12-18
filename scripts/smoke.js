@@ -244,6 +244,36 @@ const bad = async (code, ...a) => { const r = await call(...a); assert.strictEqu
   await bad(409, 'draw', { id: sor.id }, A);
   assert.strictEqual((await campOf(sor.id)).n, 2, 'todos os alunos concorrem');
 
+  // backup: só administrador, completo, e restaurável em um banco vazio
+  await bad(401, 'backup');
+  await bad(401, 'backup', {}, j.token);
+  await bad(400, 'backup', { img: 'users', ids: ['maria'] }, A);
+  const bo = (await ok('snack_data', {}, A)).open.find((x) => x.sid === b.id);
+  await ok('pay_sales', { sid: b.id, ids: [bo.id], date: '2026-12-02' }, A);
+  await ok('set_camp_img', { id: camp.id, img: jpg }, A);
+  const bn = await ok('save_news', { title: 'Backup', text: 'x', img: jpg }, A);
+  const bk = await ok('backup', {}, A);
+  for (const [k, ids] of Object.entries(bk.images)) if (ids.length) bk.data[k] = (await ok('backup', { img: k, ids }, A)).items;
+  const before = JSON.parse(JSON.stringify(bk.data));
+  for (const k of ['photos', 'camp_img', 'news_img', 'snack_paid:' + b.id, 'users', 'config']) assert.ok(Object.keys(before[k] || {}).length, 'falta no backup: ' + k);
+  {
+    const mods = ['../lib/store', '../api/rpc'].map((m) => require.resolve(m)), keep = mods.map((m) => require.cache[m]);
+    mods.forEach((m) => delete require.cache[m]);
+    const store2 = require('../lib/store').getStore(), rpc2 = require('../api/rpc'), { restore } = require('./restaurar');
+    await restore(store2, bk);
+    for (const k of Object.keys(before)) assert.deepStrictEqual((await store2.hgetall(k)) || {}, before[k], 'restaurado diferente: ' + k);
+    await assert.rejects(restore(store2, bk), /já tem dados/);
+    await assert.rejects(restore(store2, { data: {} }), /não é um backup/);
+    let st = 200, out;
+    await rpc2({ method: 'POST', body: { action: 'login', user: 'joao', pass: 'senha456' }, headers: {} }, { setHeader() {}, status(s) { st = s; return this; }, json(o) { out = o; } });
+    assert.strictEqual(st, 200, 'pais entram com a mesma senha depois de restaurar: ' + JSON.stringify(out));
+    mods.forEach((m, i) => { require.cache[m] = keep[i]; });
+  }
+
+  await ok('unpay_sales', { sid: b.id, ids: [bo.id] }, A);
+  await ok('set_camp_img', { id: camp.id, img: '' }, A);
+  await ok('del_news', { id: bn.id }, A);
+
   // remoção
   await ok('del_student', { id: b.id }, A);
   assert.strictEqual((await getPhoto(b.id)).status, 404, 'remover aluno apaga a foto');

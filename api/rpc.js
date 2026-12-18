@@ -195,7 +195,34 @@ const idList = (v) => {
 };
 const pick = (items, ids) => Object.fromEntries(items.filter((x) => ids.includes(x.id)).map((x) => [x.id, x]));
 
+// ---------- backup ----------
+const BACKUP = ['students', 'users', 'posts', 'campaigns', 'entries', 'config', 'news', 'inter', 'replies', 'snack_products', 'snack_open'];
+const BACKUP_IMG = ['photos', 'camp_img', 'news_img'];
+
 const actions = {
+  // Cópia completa do banco, em partes: primeiro os dados e a lista de imagens; depois as imagens, poucas por vez
+  // (a Vercel limita o tamanho de cada resposta).
+  async backup(redis, b, req) {
+    session(req, 'admin');
+    if (b.img) {
+      if (!BACKUP_IMG.includes(b.img)) throw fail(400, 'Parte inválida.');
+      const ids = idList(b.ids);
+      if (ids.length > 4) throw fail(400, 'Peça no máximo 4 imagens por vez.');
+      const got = await Promise.all(ids.map((i) => redis.hget(b.img, i)));
+      return { items: Object.fromEntries(ids.map((i, n) => [i, got[n]]).filter((x) => x[1])) };
+    }
+    const data = {}, images = {};
+    const all = await Promise.all(BACKUP.map((k) => redis.hgetall(k)));
+    BACKUP.forEach((k, n) => { data[k] = all[n] || {}; });
+    const sids = Object.keys(data.students);
+    const paid = await Promise.all(sids.map((i) => redis.hgetall('snack_paid:' + i)));
+    sids.forEach((i, n) => { if (paid[n]) data['snack_paid:' + i] = paid[n]; });
+    const ref = { photos: sids, camp_img: Object.keys(data.campaigns), news_img: Object.keys(data.news) };
+    const flag = { photos: (i) => data.students[i].photo, camp_img: (i) => data.campaigns[i].img, news_img: (i) => data.news[i].img };
+    for (const k of BACKUP_IMG) images[k] = ref[k].filter(flag[k]);
+    return { app: 'clubedabola', version: 1, created: new Date().toISOString(), data, images };
+  },
+
   // ---------- público ----------
   async public(redis) {
     return publicData(redis);

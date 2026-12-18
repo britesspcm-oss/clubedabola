@@ -69,7 +69,7 @@ async function loadAdmin() {
   render();
 }
 function logoutParent() { ptok = ''; ME = null; try { localStorage.removeItem('ptok'); } catch (e) {} }
-function logoutAdmin() { atok = ''; ADM = null; resetSnack(); resetNews(); try { sessionStorage.removeItem('atok'); } catch (e) {} }
+function logoutAdmin() { atok = ''; ADM = null; resetSnack(); resetNews(); BKM = ''; try { sessionStorage.removeItem('atok'); } catch (e) {} }
 const reloadAll = () => Promise.all([loadPublic(), loadAdmin(), loadMe()]);
 
 /* ---------- telas ---------- */
@@ -266,8 +266,8 @@ function admPix(pix) {
 function vAdmin() {
   if (!atok || !ADM) return gate();
   const R = ADM.students;
-  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['news', 'Notícias'], ['camp', 'Campanhas'], ['lanche', 'BAR'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX']];
-  const body = { alunos: () => admStudents(R), recados: admPosts, news: admNews, camp: admCamps, lanche: () => admSnack(R), fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}) }[AT]();
+  const T = [['alunos', 'Alunos'], ['recados', 'Recados'], ['news', 'Notícias'], ['camp', 'Campanhas'], ['lanche', 'BAR'], ['fin', 'Financeiro'], ['plan', 'Planilha'], ['pix', 'PIX'], ['backup', 'Backup']];
+  const body = { alunos: () => admStudents(R), recados: admPosts, news: admNews, camp: admCamps, lanche: () => admSnack(R), fin: () => fin(R), plan: () => plan(R), pix: () => admPix(ADM.pix || {}), backup: admBackup }[AT]();
   return `<div class="sub">${T.map(([k, l]) => `<button class="btn s ${AT === k ? '' : 'g'}" data-at="${k}">${l}</button>`).join('')}<button class="btn s d" data-act="alogout">Sair</button></div>${body}`;
 }
 
@@ -410,6 +410,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (d.raise) { afterAdmin(api('raise', { id: d.raise, raised: val('r' + d.raise) }, atok), 'Atualizado!').then((r) => { if (r) clear('r' + d.raise); }); return; }
+  if (d.backup) { backupDown(); return; }
   const act = d.act;
   if (!act) return;
   if (act === 'login') {

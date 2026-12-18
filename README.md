@@ -27,6 +27,11 @@ scripts/       teste automático (npm test)
 2. Cadastre os alunos, com usuário e senha dos pais (senha com no mínimo 6 caracteres).
 3. Envie o link do site e o usuário/senha a cada responsável.
 
+## Backup
+
+Administração → **Backup** → *Baixar backup* gera um arquivo com todo o banco. **Não coloque esse arquivo no GitHub**: ele tem dados pessoais.
+Para gravar o backup em um banco novo e vazio, use `scripts/restaurar.js` (instruções no próprio arquivo).
+
 ## Observações
 
 - **Senhas dos pais** ficam guardadas com hash (scrypt): nem você consegue ler depois de salvas. Se alguém esquecer, defina outra em *Salvar acesso*.
